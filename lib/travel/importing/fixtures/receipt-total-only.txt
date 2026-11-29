@@ -1,0 +1,8 @@
+Sample document made for testing. Not a real receipt.
+
+TRAVEL AGENCY RECEIPT
+Receipt no. 55120      Date issued: December 12, 2026
+Customer: Casey Morgan
+Description: Air transportation
+TOTAL PAID: $289.40  (Visa)
+Thank you for your business.

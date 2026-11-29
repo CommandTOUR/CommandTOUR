@@ -1,0 +1,12 @@
+Sample document made for testing. Not a real booking.
+
+United Airlines eTicket Itinerary
+Confirmation Number: H4TW9Q
+Travelers:
+  HART/RILEY
+  OKAFOR/SAMUEL
+
+Mon, Jan 4, 2027   UA 4471   DEN 8:05 AM -> TUL 11:02 AM
+Mon, Jan 11, 2027  UA 5880   TUL 12:30 PM -> DEN 1:41 PM
+
+Trip total for 2 travelers: $884.20

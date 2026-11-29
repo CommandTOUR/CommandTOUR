@@ -10,4 +10,4 @@ Contents:
 
 - [live-schema-2026-11-26.md](live-schema-2026-11-26.md): the snapshot.
 - [CHANGELOG.md](CHANGELOG.md): every migration since the snapshot, in order.
-- [columns-added-since-snapshot.md](columns-added-since-snapshot.md): columns added to travel tables after the trips and logistics migrations.
+- [columns-added-since-snapshot.md](columns-added-since-snapshot.md): columns, tables and storage added to travel after the trips and logistics migrations.

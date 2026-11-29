@@ -10,12 +10,13 @@ import { listGroundLegs, listRentalCars } from '@/lib/travel/ground'
 import { getHotel, listRooms } from '@/lib/travel/hotelData'
 import { getPerDiemSettings, listMealsProvided } from '@/lib/travel/perDiemData'
 import { getBudget } from '@/lib/travel/budget'
+import { listReceipts } from '@/lib/travel/receipts'
 import { getSetting, SETTING_DEFAULTS } from '@/lib/settings'
 
 const EMPTY = {
   assignments: [], trips: [], staffList: [], travelers: [], legs: [], rentals: [], hotel: null, rooms: [], meals: [], rates: null,
   perDiemSettings: { rates: { breakfast_rate: 0, lunch_rate: 0, dinner_rate: 0 }, mealTimes: {} }, suggest: { airlines: [], airports: [] },
-  mileageRate: SETTING_DEFAULTS.mileage_rate.rate, costGroups: SETTING_DEFAULTS.hotel_cost_groups, budget: null,
+  mileageRate: SETTING_DEFAULTS.mileage_rate.rate, costGroups: SETTING_DEFAULTS.hotel_cost_groups, budget: null, receipts: [],
 }
 
 export default function useTravelData(eventId) {
@@ -56,7 +57,9 @@ export default function useTravelData(eventId) {
           deptSortOrder: r.tour_position?.position?.department?.sort_order ?? 999,
         },
       })).sort((x, y) => x.position.deptSortOrder - y.position.deptSortOrder || x.position.sortOrder - y.position.sortOrder)
+      const receipts = await listReceipts(supabase, trips.map(t => t.id))
       setData({
+        receipts,
         assignments, trips, staffList: staff.data || [], travelers, legs, rentals, hotel, rooms, meals,
         rates: ratesRes.data || null, perDiemSettings: pdSettings, suggest: sug, mileageRate: Number(mileage?.rate) || 0,
         costGroups: Array.isArray(groups) ? groups : SETTING_DEFAULTS.hotel_cost_groups, budget,

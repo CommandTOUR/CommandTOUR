@@ -1,0 +1,43 @@
+{
+  "document_type": "confirmation",
+  "trip_type": "one_way",
+  "confirmation": "G7LMNR",
+  "total_fare": 356.0,
+  "currency": "USD",
+  "passengers": [
+    {
+      "name": "Alexandria Montgomery-Livingston",
+      "fare": null
+    }
+  ],
+  "trips": [
+    {
+      "mode": "flying",
+      "passenger_names": [],
+      "segments": [
+        {
+          "airline": "Delta",
+          "flight_number": "1189",
+          "from_airport": "BOS",
+          "to_airport": "ATL",
+          "depart_date": "2027-01-03",
+          "depart_time": "06:00",
+          "arrive_date": "2027-01-03",
+          "arrive_time": "08:55",
+          "confirmation": null
+        },
+        {
+          "airline": "Delta",
+          "flight_number": "2044",
+          "from_airport": "ATL",
+          "to_airport": "TUL",
+          "depart_date": "2027-01-03",
+          "depart_time": "23:10",
+          "arrive_date": "2027-01-04",
+          "arrive_time": "00:25",
+          "confirmation": null
+        }
+      ]
+    }
+  ]
+}

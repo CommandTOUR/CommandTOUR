@@ -13,6 +13,7 @@ import { planUncheckRoom } from '@/lib/travel/rooming'
 import { formatTime, parseTime } from '@/lib/travel/time'
 import { describeTrip } from '@/lib/travelRework'
 import TripModal from './TripModal'
+import ReceiptLinks from './ReceiptLinks'
 import { TableShell, BodyRow, GroupRow, ExpandRow, EmptyRow } from './DataTable'
 import { Chevron, Caret, ModeIcon, ModeIcons, PickText, PickMenu, DatePick } from './cells'
 import { FS, LINE, SMALL_LABEL, BTN_S, Chip, Pill, STATUS_TONE, CHIP_TONES, InlineInput, fmtDay, personName, money, Check, Empty, CARD_PAD, BLOCK_GAP, LINK_BTN } from './shared'
@@ -76,8 +77,9 @@ function Leg({ trip }) {
   )
 }
 
-export default function TravelersTab({ eventId, data, canEdit, undoable, reload, modalRequest, onModalHandled }) {
-  const { assignments, trips, staffList, travelers, rooms, legs, rentals, suggest, mileageRate } = data
+export default function TravelersTab({ eventId, data, canEdit, undoable, reload, modalRequest, onModalHandled, onImport }) {
+  const { assignments, trips, staffList, travelers, rooms, legs, rentals, suggest, mileageRate, receipts } = data
+  const receiptsOf = (tripId) => receipts.filter(r => r.trip_id === tripId)
   const [dir, setDir] = useState('both')
   const [filter, setFilter] = useState(null)
   const [search, setSearch] = useState('')
@@ -201,8 +203,8 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
 
   // Expanded row: flat label-and-value lines, two columns (Travel To, Travel From), no boxes
   const textBtn = (danger) => ({ ...LINK_BTN, ...(danger ? { color: 'var(--color-danger)' } : {}) })
-  const line = (label, value) => (
-    <div style={{ display: 'flex', gap: 10, padding: '2px 0', fontSize: FS.body }}>
+  const line = (label, value, key) => (
+    <div key={key} style={{ display: 'flex', gap: 10, padding: '2px 0', fontSize: FS.body }}>
       <span style={{ ...link, minWidth: 92, flexShrink: 0 }}>{label}</span><span style={{ minWidth: 0 }}>{value}</span>
     </div>
   )
@@ -271,10 +273,11 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
             {line('Confirmation', trip.confirmation || <span style={link}>Not Booked Yet</span>)}
             {showsSegments(trip.mode) && (trip.segments.length === 0 ? line('Segments', <span style={link}>None Entered</span>) : trip.segments.map((s, i) => segLine(s, i, trip)))}
             {trip.notes && line('Notes', trip.notes)}
-            {trip.costs.map((c, i) => line(i === 0 ? 'Costs' : '', <span>{catLabel(c.category)}{c.category === 'mileage' && c.miles ? ` · ${c.miles} Miles` : ''}{c.note ? ` · ${c.note}` : ''} · Budget {money(c.estimated)} · Actual {c.actual === null || c.actual === undefined ? '—' : money(c.actual)}</span>))}
+            {trip.costs.map((c, i) => line(i === 0 ? 'Costs' : '', <span>{catLabel(c.category)}{c.category === 'mileage' && c.miles ? ` · ${c.miles} Miles` : ''}{c.note ? ` · ${c.note}` : ''} · Budget {money(c.estimated)} · Actual {c.actual === null || c.actual === undefined ? '—' : money(c.actual)}</span>, c.id || i))}
             {trip.costs.length > 0 && line('Total', <b>Budget {money(est)} · Actual {actuals.length ? money(actuals.reduce((a, c) => a + Number(c.actual), 0)) : '—'}</b>)}
           </>
         )}
+        {receiptsOf(trip.id).length > 0 && line('Document', <ReceiptLinks receipts={receiptsOf(trip.id)} />)}
         {canEdit && (
           <div style={{ display: 'flex', gap: 14, marginTop: 6 }}>
             <button type="button" onClick={() => setModal({ trip })} style={textBtn(false)}>Edit</button>
@@ -343,7 +346,8 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
       <div style={{ marginTop: 8, color: 'var(--text-muted-legible)', fontSize: FS.small }}>Click any row to open the full schedule and costs. Names and roles come from the staffing grid. Anyone not on the grid can be added by hand.</div>
 
       {modal && (
-        <TripModal trip={modal.trip} preset={modal.preset} staffList={staffList} trips={trips.filter(isEntered)} suggest={suggest} mileageRate={mileageRate} saving={saving} onSave={save} onClose={() => setModal(null)} />
+        <TripModal trip={modal.trip} preset={modal.preset} staffList={staffList} trips={trips.filter(isEntered)} suggest={suggest} mileageRate={mileageRate} saving={saving} onSave={save} onClose={() => setModal(null)}
+          receipts={modal.trip ? receiptsOf(modal.trip.id) : []} onImport={(staffId) => { setModal(null); onImport?.(staffId) }} />
       )}
     </div>
   )

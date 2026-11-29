@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom'
 import { getSupabase } from '@/lib/supabase'
 import { quickToast } from '@/lib/quickToast'
 import { takeSnapshot, diffSnapshots, applyUndo } from './undo'
+import { removeUnusedReceipts } from '@/lib/travel/receipts'
 import { Z_TOAST } from './shared'
 
 //   tourIdsFor(eventIds) -> tour ids to snapshot (their tour_positions can change too)
@@ -16,6 +17,7 @@ import { Z_TOAST } from './shared'
 export default function useUndoable({ tourIdsFor, onUndone, onMessage }) {
   const [toasts, setToasts] = useState([])
   const seq = useRef(0)
+  const undone = useRef(new Set())
 
   const undoable = async (message, eventIds, fn) => {
     const sb = getSupabase()
@@ -31,13 +33,18 @@ export default function useUndoable({ tourIdsFor, onUndone, onMessage }) {
       if (!ops.empty) {
         const id = ++seq.current
         setToasts(prev => [...prev, { id, message, ops }])
-        setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 5000)
+        setTimeout(() => {
+          setToasts(prev => prev.filter(t => t.id !== id))
+          // the change can no longer be undone: files of deleted trips that nothing else uses are removed now
+          if (!undone.current.has(id) && ops.files.deleted.length) removeUnusedReceipts(sb, ops.files.deleted.map(f => f.storage_path)).catch(e => console.error('receipt file not removed:', e.message))
+        }, 5000)
       }
     } catch (e) { console.error('undo snapshot failed:', e) }
     return result
   }
 
   const runUndo = async (t) => {
+    undone.current.add(t.id)
     setToasts(prev => prev.filter(x => x.id !== t.id))
     const res = await applyUndo(getSupabase(), t.ops)
     if (res.ok) onMessage?.('Undone')

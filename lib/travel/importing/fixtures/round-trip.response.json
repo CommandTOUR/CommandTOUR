@@ -1,0 +1,49 @@
+{
+  "document_type": "confirmation",
+  "trip_type": "round_trip",
+  "confirmation": "QXK7PM",
+  "total_fare": 412.6,
+  "currency": "USD",
+  "passengers": [
+    {
+      "name": "MORGAN/CASEY MR",
+      "fare": null
+    }
+  ],
+  "trips": [
+    {
+      "mode": "flying",
+      "passenger_names": [],
+      "segments": [
+        {
+          "airline": "American Airlines",
+          "flight_number": "3512",
+          "from_airport": "ORD",
+          "to_airport": "TUL",
+          "depart_date": "2027-01-04",
+          "depart_time": "09:15",
+          "arrive_date": "2027-01-04",
+          "arrive_time": "11:20",
+          "confirmation": null
+        }
+      ]
+    },
+    {
+      "mode": "flying",
+      "passenger_names": [],
+      "segments": [
+        {
+          "airline": "American Airlines",
+          "flight_number": "3520",
+          "from_airport": "TUL",
+          "to_airport": "ORD",
+          "depart_date": "2027-01-11",
+          "depart_time": "15:40",
+          "arrive_date": "2027-01-11",
+          "arrive_time": "17:48",
+          "confirmation": null
+        }
+      ]
+    }
+  ]
+}

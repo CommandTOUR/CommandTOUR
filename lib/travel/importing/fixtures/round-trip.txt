@@ -1,0 +1,15 @@
+Sample document made for testing. Not a real booking.
+
+AMERICAN AIRLINES - Your Trip Confirmation
+Record Locator: QXK7PM
+Passenger: MORGAN/CASEY MR
+
+OUTBOUND - Monday, January 4, 2027
+AA 3512   Chicago O'Hare (ORD) to Tulsa (TUL)
+Departs 9:15 AM   Arrives 11:20 AM
+
+RETURN - Monday, January 11, 2027
+AA 3520   Tulsa (TUL) to Chicago O'Hare (ORD)
+Departs 3:40 PM   Arrives 5:48 PM
+
+Total fare: USD 412.60

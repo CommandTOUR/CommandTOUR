@@ -11,6 +11,7 @@ import { loadTravelerPrefs } from '@/lib/travel/prefs'
 import { parseTime, formatTime } from '@/lib/travel/time'
 import { Z_POPUP } from '@/components/staffing/shared'
 import { FS, personName, FONT, LINE, SMALL_LABEL, INPUT, BTN, BTN_P, BTN_S } from './shared'
+import ReceiptLinks from './ReceiptLinks'
 
 const blankSegment = (mode, airline = '') => ({ mode: segmentModeFor(mode), airline, flight_number: '', from_airport: '', to_airport: '', depart_date: '', depart_time: '', arrive_date: '', arrive_time: '' })
 const fromTrip = (t) => (t.segments || []).map(s => ({
@@ -50,7 +51,7 @@ function TimeField({ value, onChange, onInvalid, onEnter }) {
 //   preset   { staffId, direction, role } when adding from a row
 //   trips    entered trips for the event (to stop a second trip in the same direction for one person)
 //   suggest  { airlines, airports } already used on other trips
-export default function TripModal({ trip, preset, staffList, trips, suggest, mileageRate = 0, saving, onSave, onClose }) {
+export default function TripModal({ trip, preset, staffList, trips, suggest, mileageRate = 0, saving, onSave, onClose, receipts = [], onImport }) {
   const editing = !!trip
   const [staffId, setStaffId] = useState(trip?.staff_id || preset?.staffId || '')
   const [direction, setDirection] = useState(trip?.direction || preset?.direction || 'in')
@@ -155,7 +156,10 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
       <div role="dialog" className="travel-modal" aria-modal="true" aria-label={editing ? 'Edit Trip' : 'Add Trip'} style={{ background: 'var(--surface-card)', border: `1px solid ${LINE}`, borderRadius: 10, width: 960, maxWidth: '100%', boxShadow: '0 20px 60px rgba(20,33,58,0.3)', color: 'var(--text-primary)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 20px', borderBottom: `1px solid ${LINE}` }}>
           <div style={{ fontSize: FS.title, fontWeight: 700 }}>{editing ? 'Edit Trip' : 'Add Trip'}{person ? ` · ${personName(person)}` : ''}</div>
-          <button type="button" onClick={onClose} style={BTN_S}>Close</button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {onImport && <button type="button" disabled={!staffId} title={staffId ? 'Anything typed here is not saved' : 'Choose a staff member first'} onClick={() => onImport(staffId)} style={{ ...BTN_S, opacity: staffId ? 1 : 0.6 }}>Import Itinerary</button>}
+            <button type="button" onClick={onClose} style={BTN_S}>Close</button>
+          </div>
         </div>
 
         <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -251,6 +255,8 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
               : <Fld label="Miles" basis="160px"><input style={INPUT} inputMode="decimal" value={mileageAt === -1 ? '' : costs[mileageAt].miles} onChange={e => setMiles(e.target.value)} placeholder="0" /></Fld>}
             <Fld label="Notes"><input style={INPUT} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Ground Transport: …" onKeyDown={e => { if (e.key === 'Enter') submit() }} /></Fld>
           </div>
+
+          {receipts.length > 0 && <div style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}><span style={SMALL_LABEL}>Document</span><ReceiptLinks receipts={receipts} /></div>}
 
           {(error || duplicate) && <div role="alert" style={{ fontSize: FS.body, color: 'var(--color-danger)' }}>{error || 'This person already has a trip in this direction. Edit that trip instead.'}</div>}
         </div>

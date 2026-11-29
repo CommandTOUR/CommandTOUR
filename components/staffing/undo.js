@@ -9,6 +9,7 @@
 //
 // Restoring a person onto an event goes through canAssign (the double-booking rule) first, so an undo can never create a double booking.
 import { canAssign } from '@/lib/staffingGuard'
+import { removeUnusedReceipts } from '@/lib/travel/receipts'
 
 const PAGE = 1000
 
@@ -37,13 +38,15 @@ export async function takeSnapshot(supabase, eventIds, tourIds) {
     tours.length ? fetchAll(() => supabase.from('tour_positions').select('*').in('tour_id', tours)) : [],
   ])
   const tripIds = trips.map(t => t.id)
-  const segments = [], costs = []
+  const segments = [], costs = [], files = []
   for (let i = 0; i < tripIds.length; i += 200) {
     const chunk = tripIds.slice(i, i + 200)
     segments.push(...await fetchAll(() => supabase.from('trip_segments').select('*').in('trip_id', chunk)))
     costs.push(...await fetchAll(() => supabase.from('trip_costs').select('*').in('trip_id', chunk)))
+    // receipts: tolerated when the table is not there yet, so Undo keeps working before its SQL is run
+    try { files.push(...await fetchAll(() => supabase.from('trip_files').select('*').in('trip_id', chunk))) } catch (e) { console.warn('Receipts left out of Undo:', e.message) }
   }
-  return { assignments: byId(assignments), trips: byId(trips), segments: byId(segments), costs: byId(costs), travelers: byId(travelers), rooms: byId(rooms), legs: byId(legs), tourPositions: byId(tourPositions) }
+  return { assignments: byId(assignments), trips: byId(trips), segments: byId(segments), costs: byId(costs), travelers: byId(travelers), rooms: byId(rooms), legs: byId(legs), files: byId(files), tourPositions: byId(tourPositions) }
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -67,6 +70,7 @@ export function diffSnapshots(before, after) {
     travelers: diffTable(before.travelers, after.travelers),
     rooms: diffTable(before.rooms, after.rooms),
     legs: diffTable(before.legs, after.legs),
+    files: diffTable(before.files, after.files),
     tourPositions: diffTable(before.tourPositions, after.tourPositions),
   }
   ops.empty = Object.values(ops).every(t => !t.created.length && !t.deleted.length && !t.changed.length)
@@ -115,6 +119,11 @@ export async function applyUndo(supabase, ops) {
   if (ops.legs.created.length) await run('ride', supabase.from('ground_legs').delete().in('id', ops.legs.created.map(r => r.id)))
   for (const r of ops.legs.deleted) await run('ride', supabase.from('ground_legs').insert([r]))
   for (const c of ops.legs.changed) await run('ride', supabase.from('ground_legs').update(withoutKeys(c.before, ['id', 'created_at'])).eq('id', c.before.id))
+  for (const r of ops.files.deleted) await run('receipt', supabase.from('trip_files').insert([r]))
+  if (ops.files.created.length) {
+    await run('receipt', supabase.from('trip_files').delete().in('id', ops.files.created.map(r => r.id)))
+    await removeUnusedReceipts(supabase, ops.files.created.map(r => r.storage_path)).catch(e => console.error('undo: receipt file not removed:', e.message))
+  }
   if (ops.trips.created.length) await run('trip', supabase.from('trips').delete().in('id', ops.trips.created.map(r => r.id)))
   if (A.created.length) await run('assignment', supabase.from('staff_assignments').delete().in('id', A.created.map(r => r.id)))
   if (ops.tourPositions.created.length) await run('tour position', supabase.from('tour_positions').delete().in('id', ops.tourPositions.created.map(r => r.id)))

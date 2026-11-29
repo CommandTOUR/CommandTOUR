@@ -1,0 +1,10 @@
+Sample document made for testing. Not a real booking.
+
+Delta - Booking Confirmation  G7LMNR
+Passenger: Alexandria Montgomery-Livingston
+
+Sunday January 3, 2027
+Delta 1189  Boston (BOS) 6:00 AM  >  Atlanta (ATL) 8:55 AM
+Delta 2044  Atlanta (ATL) 11:10 PM  >  Tulsa (TUL) 12:25 AM (Monday January 4)
+
+Fare paid: $356.00
