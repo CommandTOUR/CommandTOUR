@@ -39,6 +39,12 @@ export function ModeIcons({ toMode, fromMode }) {
   )
 }
 
+// The people sharing a ride or a car: names in a row, with the count once there are more than two
+export function Riders({ names, bold }) {
+  if (!names.length) return <span style={muted}>—</span>
+  return <span style={{ fontWeight: bold ? 700 : 400 }}>{names.join(', ')}{names.length > 2 ? <span style={{ ...muted, fontWeight: 400, whiteSpace: 'nowrap' }}> · {names.length} Riders</span> : null}</span>
+}
+
 // ── popup menu ──────────────────────────────────────────────────────────
 // options: [{ value, label, icon?, hint?, disabled? }] or [{ group: 'Name', items: [...] }]
 export function PickMenu({ anchorRef, open, onClose, options, value, onPick, searchable, width = 220 }) {

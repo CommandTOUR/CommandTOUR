@@ -1,22 +1,19 @@
 'use client'
 
 // Ground Transport: how each traveler gets from the airport (Airport Arrivals) and back (Departures), and the rental cars.
-// Arrivals come from To trips' last segment, departures from From trips' first segment.
-import { useMemo, useRef, useState, useEffect } from 'react'
-import { createPortal } from 'react-dom'
+// Arrival and departure dates and times come from the trips (lib/travel/trips.js). People who share a ride are one row, edited once.
+import { useMemo, useRef, useState } from 'react'
 import { quickToast } from '@/lib/quickToast'
 import { getSupabase } from '@/lib/supabase'
-import { isLive, tripDate, tripTime, tripAirport } from '@/lib/travel/trips'
-import { GROUND_METHODS, methodLabel, upsertGroundLeg, addRentalCar, updateRentalCar, deleteRentalCar } from '@/lib/travel/ground'
+import { isLive, tripDate, tripTime, tripAirport, showsSegments } from '@/lib/travel/trips'
+import { GROUND_METHODS, methodLabel, writeRide, buildRides, suggestRides, planGroup, planRemoveRider, planRideEdit, addRentalCar, updateRentalCar, deleteRentalCar } from '@/lib/travel/ground'
 import { parseTime, formatTime } from '@/lib/travel/time'
-import { useAnchoredMenu } from '@/components/staffing/popup'
-import { Z_MENU } from '@/components/staffing/shared'
 import { TableShell, BodyRow, GroupRow, EmptyRow } from './DataTable'
-import { Caret, DatePick, PickMenu, PickText } from './cells'
-import { FS, LINE, SMALL_LABEL, BTN_S, Chip, InlineInput, InlineMoney, fmtDay, personName, money, CARD } from './shared'
+import { Caret, DatePick, PickMenu, PickText, Riders } from './cells'
+import { FS, LINE, SMALL_LABEL, BTN_S, Chip, Check, InlineInput, InlineMoney, fmtDay, personName, money, CARD } from './shared'
 
 const muted = { color: 'var(--text-muted-legible)' }
-const SECTION_TITLE = { ...SMALL_LABEL, margin: '4px 0 8px' }
+const action = { color: 'var(--color-info)', fontSize: FS.small, fontWeight: 600 }
 
 // Method: plain text that opens a popup menu. With no method yet it is the yellow "Needs Plan" status pill.
 function MethodMenu({ value, onPick, disabled }) {
@@ -33,70 +30,136 @@ function MethodMenu({ value, onPick, disabled }) {
 }
 
 
-export default function GroundTab({ eventId, data, canEdit, reload }) {
+export default function GroundTab({ eventId, data, canEdit, reload, undoable }) {
   const { trips, legs, rentals, travelers, assignments, staffList } = data
   const people = useMemo(() => assignments.filter(a => a.staff_id), [assignments])
   const nameOf = (id) => personName(staffList.find(s => s.id === id) || people.find(p => p.staff_id === id)?.staff)
   const legOf = (staffId, direction) => legs.find(l => l.staff_id === staffId && l.direction === direction)
   const carLabel = (c) => `${c.vendor || 'Rental Car'}${c.staff_id ? ` · ${nameOf(c.staff_id)}` : ''}`
   const [busy, setBusy] = useState(false)
+  const [selected, setSelected] = useState({ in: new Set(), out: new Set() }) // staff ids ticked per direction
+  const lastTick = useRef({ in: null, out: null })
 
-  const guard = async (fn) => {
+  // every change is one Undo
+  const guard = async (fn, message = 'Ground transport saved') => {
     if (!canEdit) return
     setBusy(true)
-    try { await fn() } catch (e) { console.error(e); quickToast(`Could not save: ${e.message}`) }
+    try { await undoable(message, [eventId], fn) } catch (e) { console.error(e); quickToast(`Could not save: ${e.message}`) }
     setBusy(false)
     reload()
   }
-  const saveLeg = (staffId, direction, fields) => guard(() => upsertGroundLeg(getSupabase(), eventId, staffId, direction, fields))
+  const saveRide = (ride, direction, patch) => guard(() => writeRide(getSupabase(), eventId, direction, planRideEdit(ride.rows, patch).writes))
 
   const live = useMemo(() => trips.filter(isLive), [trips])
-  const rows = (direction) => live.filter(t => t.direction === direction).map(t => ({ trip: t, key: t.id, leg: legOf(t.staff_id, direction), date: tripDate(t), time: tripTime(t) }))
-    .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99'))
+  const ridesOf = (direction) => {
+    const list = live.filter(t => t.direction === direction)
+      .map(t => ({ trip: t, staffId: t.staff_id, name: personName(t.staff), leg: legOf(t.staff_id, direction) || null, date: tripDate(t), time: tripTime(t) }))
+      .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99') || a.name.localeCompare(b.name))
+    return buildRides(list)
+  }
 
-  const tripCols = (direction) => [
-    { key: 'time', label: direction === 'in' ? 'Arrives' : 'Leaves', width: 90, render: r => (r.time ? formatTime(r.time) : <span style={muted}>{r.trip.mode === 'books_own' ? 'Not Tracked' : r.trip.segments.length ? 'TBD' : r.trip.mode === 'driving' || r.trip.mode === 'carpool' ? 'Driving' : 'TBD'}</span>) },
-    { key: 'name', label: 'Name', width: 180, wrap: true, render: r => <b>{personName(r.trip.staff)}</b> },
-    { key: 'flight', label: 'Flight', width: 120, wrap: true, render: r => { const s = direction === 'in' ? r.trip.segments[r.trip.segments.length - 1] : r.trip.segments[0]; return [s?.airline, s?.flight_number].filter(Boolean).join(' ') || '—' } },
-    { key: 'airport', label: 'Airport', width: 80, render: r => tripAirport(r.trip) || '—' },
-    { key: 'method', label: direction === 'in' ? 'Getting To The Hotel' : 'Getting To The Airport', width: 170, render: r => <MethodMenu value={r.leg?.method} disabled={!canEdit || busy} onPick={(m) => saveLeg(r.trip.staff_id, direction, { method: m })} /> },
-    { key: 'pickup', label: 'Pickup Details', flex: true, min: 140, wrap: true, render: r => !r.leg ? '—' : (
+  // ── grouping ────────────────────────────────────────────────────────────
+  const clearSelection = (direction) => { setSelected(prev => ({ ...prev, [direction]: new Set() })); lastTick.current[direction] = null }
+  const tick = (direction, rides, index, e) => {
+    const range = e?.shiftKey && lastTick.current[direction] !== null
+    setSelected(prev => {
+      const next = new Set(prev[direction])
+      const ids = (ride) => ride.rows.map(r => r.staffId)
+      if (range) {
+        const [a, b] = [lastTick.current[direction], index].sort((x, y) => x - y)
+        rides.slice(a, b + 1).flatMap(ids).forEach(id => next.add(id))
+      } else if (ids(rides[index]).every(id => next.has(id))) ids(rides[index]).forEach(id => next.delete(id))
+      else ids(rides[index]).forEach(id => next.add(id))
+      return { ...prev, [direction]: next }
+    })
+    lastTick.current[direction] = index
+  }
+  const group = async (direction, rows) => {
+    const plan = planGroup(rows, crypto.randomUUID())
+    if (plan.error) { quickToast(plan.error); return }
+    if (plan.replaces && !confirm(`Everyone in this ride gets ${plan.lead.name}'s details. Their other details are replaced. Continue?`)) return
+    await guard(() => writeRide(getSupabase(), eventId, direction, plan.writes), `${rows.length} People Grouped As One Ride`)
+    clearSelection(direction)
+  }
+  const removeRider = (ride, direction, staffId) => guard(() => writeRide(getSupabase(), eventId, direction, planRemoveRider(ride.rows, staffId).writes), `${nameOf(staffId)}: Removed From Ride`)
+
+  const unique = (list) => [...new Set(list.filter(Boolean))]
+  const noTime = (t) => (t.mode === 'books_own' ? 'Not Tracked' : t.mode === 'driving' || t.mode === 'carpool' ? 'Driving' : 'TBD')
+
+  const tripCols = (direction, rides) => [
+    { key: 'select', label: '', width: 32, align: 'center', render: ({ ride, index }) => (canEdit ? <Check checked={ride.rows.every(r => selected[direction].has(r.staffId))} label={`Select ${ride.rows.map(r => r.name).join(', ')}`} onChange={(e) => tick(direction, rides, index, e)} /> : null) },
+    { key: 'time', label: direction === 'in' ? 'Arrives' : 'Leaves', width: 84, wrap: true, render: ({ ride }) => { const times = unique(ride.rows.map(r => r.time)).sort(); return times.length ? [times[0], times.length > 1 ? times[times.length - 1] : null].filter(Boolean).map(formatTime).join(' – ') : <span style={muted}>{noTime(ride.rows[0].trip)}</span> } },
+    { key: 'name', label: 'Name', width: 176, wrap: true, render: ({ ride }) => {
+      const others = rides.filter(o => o !== ride && o.rows.length === 1 && o.date === ride.date).flatMap(o => o.rows)
+      return (
+        <div style={{ lineHeight: 1.35 }}>
+          <Riders bold names={ride.rows.map(r => r.name)} />
+          {ride.rows.length > 1 && canEdit && (
+            <div style={{ display: 'flex', gap: 12 }}>
+              <PickText ariaLabel="Add Rider" title="Add Rider" value={null} searchable width={230} disabled={busy || !others.length} options={others.map(r => ({ value: r.staffId, label: r.name }))}
+                onPick={(id) => group(direction, [...ride.rows, others.find(r => r.staffId === id)])}><span style={action}>Add Rider</span></PickText>
+              <PickText ariaLabel="Remove From Ride" title="Remove From Ride" value={null} width={230} disabled={busy} options={ride.rows.map(r => ({ value: r.staffId, label: r.name }))}
+                onPick={(id) => removeRider(ride, direction, id)}><span style={action}>Remove From Ride</span></PickText>
+            </div>
+          )}
+        </div>)
+    } },
+    { key: 'flight', label: 'Flight', width: 112, wrap: true, render: ({ ride }) => unique(ride.rows.map(r => { const t = r.trip; if (!showsSegments(t.mode)) return ''; const s = direction === 'in' ? t.segments[t.segments.length - 1] : t.segments[0]; return [s?.airline, s?.flight_number].filter(Boolean).join(' ') })).join(', ') || '—' },
+    { key: 'airport', label: 'Airport', width: 74, wrap: true, render: ({ ride }) => unique(ride.rows.map(r => tripAirport(r.trip))).join(', ') || '—' },
+    { key: 'method', label: direction === 'in' ? 'Getting To The Hotel' : 'Getting To The Airport', width: 162, render: ({ ride }) => <MethodMenu value={ride.rows[0].leg?.method} disabled={!canEdit || busy} onPick={(m) => saveRide(ride, direction, { method: m })} /> },
+    { key: 'pickup', label: 'Pickup Details', flex: true, min: 140, wrap: true, render: ({ ride }) => { const leg = ride.rows[0].leg; return !leg ? '—' : (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {r.leg.method === 'rental_car' && (
-          <PickText ariaLabel="Rental Car" disabled={!canEdit} value={r.leg.rental_car_id || ''} width={230} placeholder="Select Rental Car"
+        {leg.method === 'rental_car' && (
+          <PickText ariaLabel="Rental Car" disabled={!canEdit} value={leg.rental_car_id || ''} width={230} placeholder="Select Rental Car"
             options={[{ value: '', label: 'No Rental Car' }, ...rentals.map(c => ({ value: c.id, label: carLabel(c) }))]}
-            onPick={v => saveLeg(r.trip.staff_id, direction, { method: 'rental_car', rental_car_id: v || null })} />
+            onPick={v => saveRide(ride, direction, { method: 'rental_car', rental_car_id: v || null })} />
         )}
-        <InlineInput ariaLabel="Pickup Location" disabled={!canEdit} value={r.leg.pickup_location} placeholder="Pickup Location" onSave={v => saveLeg(r.trip.staff_id, direction, { pickup_location: v })} />
-        <InlineInput ariaLabel="Pickup Time" disabled={!canEdit} value={r.leg.pickup_time ? formatTime(r.leg.pickup_time) : ''} placeholder="Pickup Time" onSave={v => { const t = parseTime(v); if (!t.ok) { quickToast('Check the time: use a format like 2:30 PM or 1430.'); return } saveLeg(r.trip.staff_id, direction, { pickup_time: t.value }) }} />
-      </div>) },
-    { key: 'contact', label: 'Contact', width: 130, render: r => (r.leg ? <InlineInput ariaLabel="Contact" disabled={!canEdit} value={r.leg.contact} onSave={v => saveLeg(r.trip.staff_id, direction, { contact: v })} /> : '—') },
-    { key: 'notes', label: 'Notes', flex: true, min: 120, render: r => (r.leg ? <InlineInput ariaLabel="Notes" disabled={!canEdit} value={r.leg.notes} onSave={v => saveLeg(r.trip.staff_id, direction, { notes: v })} /> : '—') },
+        <InlineInput ariaLabel="Pickup Location" disabled={!canEdit} value={leg.pickup_location} placeholder="Pickup Location" onSave={v => saveRide(ride, direction, { pickup_location: v })} />
+        <InlineInput ariaLabel="Pickup Time" disabled={!canEdit} value={leg.pickup_time ? formatTime(leg.pickup_time) : ''} placeholder="Pickup Time" onSave={v => { const t = parseTime(v); if (!t.ok) { quickToast('Check the time: use a format like 2:30 PM or 1430.'); return } saveRide(ride, direction, { pickup_time: t.value }) }} />
+      </div>) } },
+    { key: 'contact', label: 'Contact', width: 120, render: ({ ride }) => (ride.rows[0].leg ? <InlineInput ariaLabel="Contact" disabled={!canEdit} value={ride.rows[0].leg.contact} onSave={v => saveRide(ride, direction, { contact: v })} /> : '—') },
+    { key: 'notes', label: 'Notes', flex: true, min: 120, render: ({ ride }) => (ride.rows[0].leg ? <InlineInput ariaLabel="Notes" disabled={!canEdit} value={ride.rows[0].leg.notes} onSave={v => saveRide(ride, direction, { notes: v })} /> : '—') },
   ]
 
   const section = (direction, title) => {
-    const list = rows(direction)
-    const cols = tripCols(direction)
+    const rides = ridesOf(direction)
+    const cols = tripCols(direction, rides)
     const byDay = []
-    for (const r of list) { const g = byDay[byDay.length - 1]; if (g && g.date === r.date) g.rows.push(r); else byDay.push({ date: r.date, rows: [r] }) }
+    rides.forEach((ride, index) => { const g = byDay[byDay.length - 1]; if (g && g.date === ride.date) g.rides.push({ ride, index }); else byDay.push({ date: ride.date, rides: [{ ride, index }] }) })
+    const picked = rides.flatMap(r => r.rows).filter(r => selected[direction].has(r.staffId))
+    const suggestions = canEdit ? suggestRides(rides) : []
     return (
       <div style={{ marginBottom: 16 }}>
-        <div style={SECTION_TITLE}>{title}</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 30, marginBottom: 8 }}>
+          <div style={SMALL_LABEL}>{title}</div>
+          {picked.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: FS.small }}>
+              <span style={muted}>{picked.length} Selected</span>
+              <button type="button" disabled={busy || picked.length < 2} onClick={() => group(direction, picked)} style={{ ...BTN_S, opacity: picked.length < 2 ? 0.5 : 1 }}>Group As One Ride</button>
+              <button type="button" className="plain-text-btn" onClick={() => clearSelection(direction)} style={action}>Clear</button>
+            </div>
+          )}
+        </div>
+        {suggestions.map(sg => (
+          <div key={sg.key} data-ride-suggestion="" style={{ ...CARD, padding: '6px 12px', marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: FS.body }}>
+            <span><b>Same Ride?</b> <span style={muted}>{fmtDay(sg.date)} · {formatTime(sg.time)} · {methodLabel(sg.method)}{sg.location ? ` · ${sg.location}` : ''} ·</span> <Riders names={sg.rows.map(r => r.name)} /></span>
+            <button type="button" disabled={busy} onClick={() => group(direction, sg.rows)} style={BTN_S}>Group As One Ride</button>
+          </div>
+        ))}
         <TableShell cols={cols}>
-          {list.length === 0 && <EmptyRow cols={cols}>No {direction === 'in' ? 'arrivals' : 'departures'} yet. Add trips on the Travelers tab.</EmptyRow>}
-          {byDay.map(g => (
+          {rides.length === 0 && <EmptyRow cols={cols}>No {direction === 'in' ? 'Arrivals' : 'Departures'} Yet. Add Trips On The Travelers Tab.</EmptyRow>}
+          {byDay.map(g => { const count = g.rides.reduce((n, x) => n + x.ride.rows.length, 0); return (
             <Fragment2 key={g.date || 'none'}>
-              <GroupRow cols={cols}>{g.date ? fmtDay(g.date) : 'No Date Entered'} · {g.rows.length} {direction === 'in' ? (g.rows.length === 1 ? 'Arrival' : 'Arrivals') : (g.rows.length === 1 ? 'Departure' : 'Departures')}</GroupRow>
-              {g.rows.map(r => <BodyRow key={r.key} cols={cols} row={r} />)}
-            </Fragment2>
-          ))}
+              <GroupRow cols={cols}>{g.date ? fmtDay(g.date) : 'No Date Entered'} · {count} {direction === 'in' ? (count === 1 ? 'Arrival' : 'Arrivals') : (count === 1 ? 'Departure' : 'Departures')}</GroupRow>
+              {g.rides.map(x => <BodyRow key={x.ride.key} cols={cols} row={x} />)}
+            </Fragment2>) })}
         </TableShell>
       </div>
     )
   }
 
   // ── Rental cars ────────────────────────────────────────────────────────
-  const ridersOf = (car) => legs.filter(l => l.rental_car_id === car.id).map(l => nameOf(l.staff_id))
+  const ridersOf = (car) => [...new Set(legs.filter(l => l.rental_car_id === car.id).map(l => nameOf(l.staff_id)))] // one name per person, To and From
   const needsCar = useMemo(() => {
     const covered = new Set([...rentals.map(c => c.staff_id), ...legs.filter(l => l.rental_car_id).map(l => l.staff_id)].filter(Boolean))
     return travelers.filter(t => t.needs_rental && !covered.has(t.staff_id)).map(t => t.staff_id)
@@ -114,7 +177,7 @@ export default function GroundTab({ eventId, data, canEdit, reload }) {
     { key: 'vendor', label: 'Vendor', width: 100, render: c => <InlineInput ariaLabel="Vendor" disabled={!canEdit} value={c.vendor} onSave={v => upd(c.id, { vendor: v })} /> },
     { key: 'class', label: 'Class', width: 110, render: c => <InlineInput ariaLabel="Car Class" disabled={!canEdit} value={c.car_class} onSave={v => upd(c.id, { car_class: v })} /> },
     { key: 'driver', label: 'Driver', width: 160, render: c => driverOptions(c) },
-    { key: 'riders', label: 'Riders', flex: true, min: 110, wrap: true, render: c => (ridersOf(c).join(', ') || <span style={muted}>—</span>) },
+    { key: 'riders', label: 'Riders', flex: true, min: 110, wrap: true, render: c => <Riders names={ridersOf(c)} /> },
     { key: 'dates', label: 'Pickup / Return', flex: true, min: 230, wrap: true, render: c => (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><span style={{ ...muted, fontSize: FS.small, minWidth: 48 }}>Pickup</span><span style={{ minWidth: 92, flexShrink: 0 }}><DatePick ariaLabel="Pickup Date" disabled={!canEdit} value={c.pickup_date} onPick={v => upd(c.id, { pickup_date: v })} /></span><InlineInput ariaLabel="Pickup Location" disabled={!canEdit} value={c.pickup_location} placeholder="Location" onSave={v => upd(c.id, { pickup_location: v })} /></div>

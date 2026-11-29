@@ -6,16 +6,16 @@ import { useMemo, useRef, useState, useEffect } from 'react'
 import { quickToast } from '@/lib/quickToast'
 import { getSupabase } from '@/lib/supabase'
 import { TRIP_STATUS_MENU, TRIP_MODES, statusLabel, modeLabel, isEntered, tripDate, tripTime, tripAirport, showsSegments, showsConfirmation, COST_CATEGORIES,
-  upsertTrip, saveSegments, saveCosts, setTripStatus, setTripMode, planStatusChange, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
+  upsertTrip, saveSegments, saveCosts, setTripStatus, setTripMode, updateTripDates, planStatusChange, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { runRoomOps } from '@/lib/travel/hotelData'
 import { planUncheckRoom } from '@/lib/travel/rooming'
-import { formatTime } from '@/lib/travel/time'
+import { formatTime, parseTime } from '@/lib/travel/time'
 import { describeTrip } from '@/lib/travelRework'
 import TripModal from './TripModal'
 import { TableShell, BodyRow, GroupRow, ExpandRow, EmptyRow } from './DataTable'
-import { Chevron, Caret, ModeIcon, ModeIcons, PickText, PickMenu } from './cells'
-import { FS, CARD, LINE, SMALL_LABEL, BTN_S, Chip, Pill, STATUS_TONE, CHIP_TONES, fmtDay, personName, money, Check } from './shared'
+import { Chevron, Caret, ModeIcon, ModeIcons, PickText, PickMenu, DatePick } from './cells'
+import { FS, CARD, LINE, SMALL_LABEL, BTN_S, Chip, Pill, STATUS_TONE, CHIP_TONES, InlineInput, fmtDay, personName, money, Check } from './shared'
 
 const DIRS = [{ key: 'both', label: 'Both' }, { key: 'in', label: 'Travel To' }, { key: 'out', label: 'Travel From' }]
 const RANK = { hold: 0, good_to_book: 1, needs_approval: 2, booked: 3 }
@@ -54,7 +54,7 @@ function Leg({ trip }) {
   const time = tripTime(trip) ? formatTime(tripTime(trip)) : ''
   const row = { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
   if (!showsSegments(trip.mode)) {
-    return <div style={row}><ModeIcon mode={trip.mode} /><span>{modeLabel(trip.mode)}</span>{date && <span style={link}>· {date}</span>}</div>
+    return <div style={row}><ModeIcon mode={trip.mode} /><span>{modeLabel(trip.mode)}</span>{(date || time) && <span style={link}>· {[date, time].filter(Boolean).join(' · ')}</span>}</div>
   }
   const lead = trip.direction === 'in' ? trip.segments[trip.segments.length - 1] : trip.segments[0]
   const carrier = [lead?.airline, lead?.flight_number].filter(Boolean).join(' ')
@@ -234,6 +234,16 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
       if (!showsSegments(m) && showsSegments(trip.mode) && trip.segments.length && !confirm(`${nameOf(trip.staff_id)}'s trip has segments. Switching to ${modeLabel(m)} removes them. Continue?`)) return
       run(`${nameOf(trip.staff_id)}: ${modeLabel(m)}`, () => setTripMode(getSupabase(), trip.id, m))
     }
+    // modes without segments carry their own depart and arrive date and time, edited right here
+    const saveDates = (patch) => run(`${nameOf(trip.staff_id)}: Dates saved`, () => updateTripDates(getSupabase(), trip.id, patch))
+    const when = (label, dateKey, timeKey) => line(label, (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+        <DatePick ariaLabel={`${label} Date`} disabled={!canEdit} value={trip[dateKey]} placeholder="Add Date" onPick={(v) => saveDates({ [dateKey]: v })} />
+        <span style={{ width: 90 }}>
+          <InlineInput ariaLabel={`${label} Time`} disabled={!canEdit} value={trip[timeKey] ? formatTime(trip[timeKey]) : ''} placeholder="Add Time"
+            onSave={(text) => { const t = parseTime(text); if (!t.ok) { quickToast('Check the time: use a format like 2:30 PM or 1430.'); reload(); return } saveDates({ [timeKey]: t.value }) }} />
+        </span>
+      </span>))
     return (
       <div>
         <div style={{ ...SMALL_LABEL, marginBottom: 6 }}>{heading}</div>
@@ -243,6 +253,7 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
             onPick={changeMode}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ModeIcon mode={trip.mode} />{modeLabel(trip.mode)}</span>
           </PickText>))}
+        {!showsSegments(trip.mode) && (<>{when('Depart', 'depart_date', 'depart_time')}{when('Arrive', 'arrive_date', 'arrive_time')}</>)}
         {driving ? (
           <>
             {mileage.length > 0 && line('Miles', mileage.reduce((a, c) => a + Number(c.miles), 0))}

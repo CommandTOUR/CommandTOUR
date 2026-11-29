@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { getSupabase } from '@/lib/supabase'
-import { TRIP_MODES, TRIP_TYPES, TRIP_STATUS_MENU, COST_CATEGORIES, showsSegments, showsConfirmation, segmentModeFor, modeLabel } from '@/lib/travel/trips'
+import { TRIP_MODES, TRIP_TYPES, TRIP_STATUS_MENU, COST_CATEGORIES, showsSegments, showsConfirmation, segmentModeFor, modeLabel, TRIP_DATE_FIELDS } from '@/lib/travel/trips'
 import { mileageAmount } from '@/lib/travel/costs'
 import MoneyInput, { formatMoneyInput } from '@/components/MoneyInput'
 import { loadTravelerPrefs } from '@/lib/travel/prefs'
@@ -61,6 +61,8 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
   const [notes, setNotes] = useState(trip?.notes || '')
   const [segments, setSegments] = useState(() => (trip && trip.segments?.length ? fromTrip(trip) : [blankSegment(trip?.mode || 'flying')]))
   const [costs, setCosts] = useState(() => (trip?.costs || []).map(c => ({ category: c.category, miles: c.miles ?? '', estimated: formatMoneyInput(c.estimated), actual: c.actual === null || c.actual === undefined ? '' : formatMoneyInput(c.actual), note: c.note || '' })))
+  const [dates, setDates] = useState(() => Object.fromEntries(TRIP_DATE_FIELDS.map(k => [k, k.endsWith('_time') ? (trip?.[k] || '').slice(0, 5) : (trip?.[k] || '')])))
+  const setDate = (k, v) => setDates(prev => ({ ...prev, [k]: v }))
   const [prefs, setPrefs] = useState({ homeAirport: '', preferredAirline: '', airlines: [], airports: [] })
   const [badTimes, setBadTimes] = useState(0)
   const [error, setError] = useState('')
@@ -109,7 +111,8 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
     const leaving = showsSegments(mode) && !showsSegments(m)
     // a new trip's segments are not saved anywhere yet; an existing trip's are, so ask before they are removed
     if (leaving && segments.some(segmentHasData) && !confirm(`This trip has segments. Switching to ${modeLabel(m)} removes them when you save. Continue?`)) return
-    if (leaving) { setDropSegments(true); setBadTimes(0) }
+    if (leaving) setDropSegments(true)
+    if (showsSegments(m) !== showsSegments(mode)) setBadTimes(0) // the time fields on screen are replaced
     if (showsSegments(m)) { setDropSegments(false); setSegments(prev => prev.map(s0 => ({ ...s0, mode: segmentModeFor(m) }))) }
     setMode(m)
   }
@@ -136,9 +139,10 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
     // null leaves saved segments alone (a mode without segments must not delete them unless that was agreed to)
     const kept = legs ? segments.filter(segmentHasData) : (dropSegments || !editing ? [] : null)
     const keptCosts = costs.filter(c => String(c.estimated).trim() || String(c.actual).trim() || String(c.note).trim())
-    const hasDetail = (kept ? kept.length > 0 : !!trip?.segments?.length) || (confirmable && confirmation.trim()) || notes.trim() || keptCosts.length > 0 || mode !== 'flying'
+    const hasDetail = (kept ? kept.length > 0 : !!trip?.segments?.length) || (confirmable && confirmation.trim()) || notes.trim() || keptCosts.length > 0 || mode !== 'flying' || (!legs && (dates.depart_date || dates.arrive_date))
     if (status === 'hold' && !hasDetail) { setError('Enter a segment, a confirmation or notes, or set a status to save this trip.'); return }
-    onSave({ tripId: trip?.id || null, staffId, direction, costs: keptCosts, fields: { mode, trip_type: tripType || null, status, confirmation: confirmation.trim() || null, notes: notes.trim() || null }, segments: kept })
+    const own = legs ? {} : Object.fromEntries(TRIP_DATE_FIELDS.map(k => [k, dates[k] || null])) // only modes without segments keep their own dates
+    onSave({ tripId: trip?.id || null, staffId, direction, costs: keptCosts, fields: { mode, trip_type: tripType || null, status, confirmation: confirmation.trim() || null, notes: notes.trim() || null, ...own }, segments: kept })
   }
 
   const airlineOpts = [...new Set([...prefs.airlines, ...(suggest?.airlines || [])])]
@@ -207,6 +211,19 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
                 </div>
               ))}
               <div style={{ fontSize: FS.small, color: 'var(--text-muted-legible)' }}>Times are local to each airport, as printed on the itinerary.</div>
+            </div>
+          )}
+
+          {!legs && (
+            <div>
+              <div style={{ ...SMALL_LABEL, marginBottom: 8 }}>Dates (Optional)</div>
+              <div style={{ display: 'flex', gap: 10, marginBottom: 8 }}>
+                <Fld label="Depart Date"><input type="date" style={INPUT} value={dates.depart_date} onChange={e => setDate('depart_date', e.target.value)} /></Fld>
+                <Fld label="Depart Time"><TimeField value={dates.depart_time} onChange={v => setDate('depart_time', v)} onInvalid={trackBad} /></Fld>
+                <Fld label="Arrive Date"><input type="date" style={INPUT} value={dates.arrive_date} onChange={e => setDate('arrive_date', e.target.value)} /></Fld>
+                <Fld label="Arrive Time"><TimeField value={dates.arrive_time} onChange={v => setDate('arrive_time', v)} onInvalid={trackBad} /></Fld>
+              </div>
+              <div style={{ fontSize: FS.small, color: 'var(--text-muted-legible)' }}>Times are local, as entered.</div>
             </div>
           )}
 
