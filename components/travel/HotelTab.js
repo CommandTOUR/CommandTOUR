@@ -10,18 +10,19 @@ import { getSupabase } from '@/lib/supabase'
 import { saveHotel, addRoom, updateRoom, deleteRoom, runRoomOps } from '@/lib/travel/hotelData'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { hotelTotals, ROOM_TYPES } from '@/lib/travel/hotelCost'
-import { planDrop, planRoomToGroup, roomHasSpace, sheetRows, guestsAdded } from '@/lib/travel/rooming'
+import { planDrop, planSelectionDrop, planRoomToGroup, roomHasSpace, sheetRows, guestsAdded, searchGuests } from '@/lib/travel/rooming'
 import { useAnchoredMenu } from '@/components/staffing/popup'
 import { Z_MENU } from '@/components/staffing/shared'
 import { TableShell, BodyRow, GroupRow, EmptyRow } from './DataTable'
 import HotelSettingsModal from './HotelSettingsModal'
 import { downloadRoomingXlsx } from './roomingExport'
-import { Chevron, DatePick, CycleText, PickText } from './cells'
+import { Chevron, Caret, DatePick, PickText, PickMenu, Typeahead } from './cells'
 import { FS, LINE, SMALL_LABEL, BTN_S, BTN_P, CARD, Check, InlineInput, fmtDay, personName, money } from './shared'
 
 const muted = { color: 'var(--text-muted-legible)' }
 const searchBox = { fontFamily: 'inherit', fontSize: FS.body, width: '100%', boxSizing: 'border-box', padding: '5px 8px', border: `1px solid ${LINE}`, borderRadius: 6, background: 'var(--surface-card)', color: 'var(--text-primary)', outline: 'none' }
 const NO_GROUP = 'No Cost Group'
+const link = { color: 'var(--color-info)', fontWeight: 600 }
 const DROP_OK = { outline: '2px solid var(--color-info)', outlineOffset: -2, background: 'color-mix(in srgb, var(--color-info) 8%, transparent)' }
 const DROP_HOT = { outline: '2px solid var(--color-info)', outlineOffset: -2, background: 'color-mix(in srgb, var(--color-info) 20%, transparent)' }
 const handle = { cursor: 'grab', color: 'var(--text-muted-legible)', fontSize: FS.body, userSelect: 'none', lineHeight: 1, flexShrink: 0 }
@@ -56,6 +57,23 @@ function AssignMenu({ staffId, groups, rooms, nameOf, onAssign }) {
   )
 }
 
+// The "⋯" menu at the end of a room row (shown on hover): Delete Room, Move To Cost Group…
+function RoomMenu({ room, groups, onDelete, onMove }) {
+  const [step, setStep] = useState(null) // null | 'root' | 'groups'
+  const ref = useRef(null)
+  const current = room.cost_group || ''
+  const options = step === 'groups'
+    ? [{ group: 'Move To Cost Group', items: groups.map(g => ({ value: g, label: g || NO_GROUP, disabled: g === current })) }]
+    : [{ value: 'move', label: 'Move To Cost Group…' }, { value: 'delete', label: 'Delete Room' }]
+  return (
+    <>
+      <button ref={ref} type="button" className="row-more" aria-label="Room Actions" title="Room Actions" aria-expanded={!!step} onClick={() => setStep(s0 => (s0 ? null : 'root'))}>⋯</button>
+      <PickMenu anchorRef={ref} open={!!step} onClose={() => setStep(null)} options={options} value={step === 'groups' ? current : null} width={210}
+        onPick={(v) => { if (step === 'groups') onMove(v); else if (v === 'move') setStep('groups'); else onDelete() }} />
+    </>
+  )
+}
+
 export default function HotelTab({ eventId, event, data, canEdit, reload, undoable }) {
   const { hotel, rooms, assignments, staffList, travelers, trips, costGroups } = data
   const [busy, setBusy] = useState(false)
@@ -65,6 +83,12 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
   const [drag, setDrag] = useState(null) // { staffId, fromRoomId, roomId } while something is being dragged
   const [hover, setHover] = useState('')
   const [search, setSearch] = useState('')
+  const [selected, setSelected] = useState(() => new Set()) // people ticked in Needs A Room
+  const [pair, setPair] = useState(false)
+  const [assignOpen, setAssignOpen] = useState(false)
+  const [roommateFor, setRoommateFor] = useState('') // room id whose empty Guest 2 is being typed into
+  const lastTick = useRef(null)
+  const assignRef = useRef(null)
   const dragRef = useRef(null)
   const people = useMemo(() => assignments.filter(a => a.staff_id), [assignments])
   const nameOf = (id) => personName(staffList.find(s => s.id === id) || people.find(p => p.staff_id === id)?.staff)
@@ -81,6 +105,25 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
     return staffList.filter(s => !taken.has(s.id) && personName(s).toLowerCase().includes(q)).slice(0, 6)
   }, [search, staffList, people, needsRoom, roomed])
 
+  const selectedIds = needsRoom.filter(id => selected.has(id)) // in list order
+  const tick = (id, e) => {
+    const index = needsRoom.indexOf(id)
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (e?.shiftKey && lastTick.current !== null) {
+        const [a, b] = [lastTick.current, index].sort((x, y) => x - y)
+        needsRoom.slice(a, b + 1).forEach(x => next.add(x))
+      } else if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+    lastTick.current = index
+  }
+  const clearSelection = () => { setSelected(new Set()); setPair(false); lastTick.current = null }
+  const allGroups = [...costGroups, ''].filter((g, i, a) => a.indexOf(g) === i)
+  const eventIds = useMemo(() => new Set(people.map(p => p.staff_id)), [people])
+  const findGuests = (text) => searchGuests(text, staffList.map(x => ({ id: x.id, name: personName(x) })), eventIds, roomed)
+
   const guard = async (fn, message) => {
     if (!canEdit) return
     setBusy(true)
@@ -95,19 +138,32 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
   const startDrag = (d) => (e) => {
     dragRef.current = d; setDrag(d)
     e.dataTransfer.effectAllowed = 'move'
-    try { e.dataTransfer.setData('text/plain', d.staffId || d.roomId || '') } catch {}
+    try { e.dataTransfer.setData('text/plain', d.staffId || d.roomId || d.staffIds?.join(',') || '') } catch {}
+    if (d.staffIds) { // several people drag together: the drag image says how many
+      const ghost = document.createElement('div')
+      ghost.textContent = `${d.staffIds.length} People`
+      Object.assign(ghost.style, { position: 'fixed', top: '-1000px', left: '-1000px', padding: '6px 12px', borderRadius: '8px', background: 'var(--color-info)', color: 'var(--text-on-info)', font: '600 13px sans-serif', whiteSpace: 'nowrap' })
+      document.body.appendChild(ghost)
+      e.dataTransfer.setDragImage(ghost, 12, 12)
+      setTimeout(() => ghost.remove(), 0)
+    }
   }
+  // a ticked tile drags the whole selection; an unticked one drags only itself
+  const tileDrag = (id) => (selected.has(id) && selectedIds.length > 1 ? { staffIds: selectedIds, fromRoomId: null } : { staffId: id, fromRoomId: null })
   const endDrag = () => { dragRef.current = null; setDrag(null); setHover('') }
   const validTarget = (t) => {
     if (!drag) return false
     if (drag.roomId) return t.type === 'group' // a whole room only changes cost group
+    if (drag.staffIds) return t.type === 'group'
     if (t.type === 'group') return true
     if (t.type === 'unassign') return !!drag.fromRoomId
     const room = rooms.find(r => r.id === t.roomId)
     return !!room && room.id !== drag.fromRoomId && roomHasSpace(room)
   }
+  // several people dropped on a room are accepted only to say why that does not work
+  const acceptsDrop = (t) => validTarget(t) || (!!drag?.staffIds && t.type === 'room')
   const dropProps = (t, key) => ({
-    onDragOver: (e) => { if (validTarget(t)) { e.preventDefault(); if (hover !== key) setHover(key) } },
+    onDragOver: (e) => { if (acceptsDrop(t)) { e.preventDefault(); if (hover !== key) setHover(key) } },
     onDragLeave: () => { if (hover === key) setHover('') },
     onDrop: (e) => { e.preventDefault(); const d = dragRef.current; endDrag(); if (d && canEdit) performDrop(d, t) },
   })
@@ -120,6 +176,7 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
       if (plan.ops.length) await guard(() => runRoomOps(sb(), eventId, plan.ops), 'Room moved to another cost group')
       return
     }
+    if (d.staffIds) return assignSelection(d.staffIds, t)
     const plan = planDrop(rooms, d, t)
     if (plan.error) { quickToast(plan.error); return }
     if (!plan.ops.length && !plan.ensureNeedsRoom) return
@@ -128,6 +185,24 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
       if (plan.ensureNeedsRoom) await setTravelerFlag(sb(), eventId, d.staffId, 'needs_room', true)
       for (const id of guestsAdded(plan.ops)) await setTravelerFlag(sb(), eventId, id, 'needs_room', true) // a person in a room always has Room checked
     }, `${nameOf(d.staffId)}: ${t.type === 'unassign' ? 'Removed From Room' : t.type === 'group' ? 'New Room' : 'Added To Room'}`)
+  }
+
+  // The whole selection is one change with one Undo
+  const assignSelection = async (ids, t) => {
+    const plan = planSelectionDrop(rooms, ids, t, { pair: pair && ids.length > 1 })
+    if (plan.error) { quickToast(plan.error); return }
+    if (!plan.ops.length) return
+    await guard(async () => {
+      await runRoomOps(sb(), eventId, plan.ops)
+      for (const id of guestsAdded(plan.ops)) await setTravelerFlag(sb(), eventId, id, 'needs_room', true)
+    }, ids.length === 1 ? `${nameOf(ids[0])}: New Room` : `${ids.length} People Assigned To Rooms`)
+    clearSelection()
+  }
+
+  const addHold = (group, label) => guard(() => addRoom(sb(), eventId, { cost_group: group || null, notes: label }), 'Hold row added')
+  const removeRoom = (r) => {
+    if (String(r.confirmation_number || '').trim() && !confirm('This room has a confirmation number. Delete it anyway?')) return
+    guard(() => deleteRoom(sb(), r.id), 'Room deleted')
   }
 
   // ── cells ───────────────────────────────────────────────────────────────
@@ -157,10 +232,14 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
         </div>
       )
     }
+    if (slot === 2 && !staffId) {
+      if (canEdit && roommateFor === r.id) return <Typeahead autoFocus ariaLabel="Add Roommate" placeholder="Add Roommate…" search={findGuests} onDone={() => setRoommateFor('')} onPick={(id) => performDrop({ staffId: id, fromRoomId: null }, { type: 'room', roomId: r.id })} />
+      return <button type="button" className="plain-text-btn" disabled={!canEdit} onClick={() => setRoommateFor(r.id)} style={{ ...muted, fontStyle: 'italic', fontSize: FS.small, cursor: canEdit ? 'text' : 'default' }}>Drop Roommate Here</button>
+    }
     return (
       <div draggable={!!(staffId && canEdit)} onDragStart={staffId && canEdit ? startDrag({ staffId, fromRoomId: r.id }) : undefined} onDragEnd={endDrag} style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
         <PickText ariaLabel={`Guest ${slot}`} disabled={!canEdit} value={staffId || ''} searchable width={230} options={guestOptions(slot)} onPick={(v) => pickGuest(r, slot, v)} title="Click To Change Guest">
-          {staffId ? nameOf(staffId) : <span style={{ ...muted, fontStyle: slot === 2 ? 'italic' : 'normal', fontSize: slot === 2 ? FS.small : FS.body }}>{slot === 1 ? 'Select Guest' : 'Drop Roommate Here'}</span>}
+          {staffId ? nameOf(staffId) : <span style={muted}>Select Guest</span>}
         </PickText>
       </div>
     )
@@ -178,20 +257,17 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
   }
 
   const cols = [
-    { key: 'n', label: '#', width: 4, render: x => (
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-        {canEdit ? <span draggable onDragStart={startDrag({ roomId: x.room.id })} onDragEnd={endDrag} title="Drag This Room To Another Cost Group" style={{ ...handle, fontSize: FS.body }}>{x.index}</span> : x.index}
-        {canEdit && <span role="button" aria-label="Remove Room" title="Remove Room" onClick={() => { if (confirm('Remove this room?')) guard(() => deleteRoom(sb(), x.room.id), 'Room removed') }} style={{ cursor: 'pointer', color: 'var(--text-muted-legible)' }}>×</span>}
-      </span>) },
-    { key: 'g1', label: 'Guest 1', width: 14, render: x => guestCell(x.room, 1) },
-    { key: 'g2', label: 'Guest 2', width: 15, render: x => guestCell(x.room, 2) },
-    { key: 'type', label: 'Type', width: 6, render: x => <CycleText ariaLabel="Room Type" disabled={!canEdit} values={ROOM_TYPES} value={ROOM_TYPES.includes(x.room.room_type) ? x.room.room_type : '1 Bed'} onChange={v => upd(x.room.id, { room_type: v }, 'Room type changed')} /> },
+    { key: 'n', label: '#', width: 3, render: x => (canEdit ? <span draggable onDragStart={startDrag({ roomId: x.room.id })} onDragEnd={endDrag} title="Drag This Room To Another Cost Group" style={{ ...handle, fontSize: FS.body }}>{x.index}</span> : x.index) },
+    { key: 'g1', label: 'Guest 1', width: 13, render: x => guestCell(x.room, 1) },
+    { key: 'g2', label: 'Guest 2', width: 13, render: x => guestCell(x.room, 2) },
+    { key: 'type', label: 'Type', width: 6, render: x => <PickText ariaLabel="Room Type" disabled={!canEdit} width={150} value={ROOM_TYPES.includes(x.room.room_type) ? x.room.room_type : '1 Bed'} options={ROOM_TYPES.map(t => ({ value: t, label: t }))} onPick={v => { if (v !== x.room.room_type) upd(x.room.id, { room_type: v }, 'Room type changed') }} /> },
     { key: 'in', label: 'Check In', width: 11, wrap: true, render: x => dateCell(x, 'in') },
     { key: 'out', label: 'Check Out', width: 11, wrap: true, render: x => dateCell(x, 'out') },
     { key: 'nights', label: 'Nights', width: 8, align: 'center', render: x => x.info.nights },
     { key: 'early', label: 'Early Check-In', width: 10, align: 'center', render: x => <Check checked={!!x.room.early_check_in} disabled={!canEdit} label="Early Check-In" onChange={() => upd(x.room.id, { early_check_in: !x.room.early_check_in })} /> },
     { key: 'conf', label: 'Conf #', width: 11, render: x => <InlineInput ariaLabel="Confirmation" disabled={!canEdit} value={x.room.confirmation_number} onSave={v => upd(x.room.id, { confirmation_number: v })} /> },
-    { key: 'parking', label: 'Parking', width: 10, render: x => <CycleText ariaLabel="Parking" disabled={!canEdit} values={['', 'self', 'valet']} value={x.room.parking || ''} format={v => (v === 'self' ? 'Self' : v === 'valet' ? 'Valet' : 'None')} onChange={v => upd(x.room.id, { parking: v || null }, 'Parking changed')} /> },
+    { key: 'parking', label: 'Parking', width: 10, render: x => <PickText ariaLabel="Parking" disabled={!canEdit} width={150} value={x.room.parking || ''} options={[{ value: '', label: 'None' }, { value: 'self', label: 'Self' }, { value: 'valet', label: 'Valet' }]} onPick={v => { if (v !== (x.room.parking || '')) upd(x.room.id, { parking: v || null }, 'Parking changed') }} /> },
+    { key: 'more', label: '', width: 4, align: 'center', render: x => (canEdit ? <RoomMenu room={x.room} groups={allGroups} onDelete={() => removeRoom(x.room)} onMove={(g) => guard(() => runRoomOps(sb(), eventId, planRoomToGroup(x.room, g).ops), 'Room moved to another cost group')} /> : null) },
   ]
 
   const groups = totals.subtotals.map(s => ({ ...s, name: s.group || NO_GROUP, list: totals.rows.filter(r => (r.room.cost_group || '') === s.group) })).filter(g => g.list.length || g.group)
@@ -268,6 +344,15 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
                   </GroupRow>
                   {open && g.list.map(info => <BodyRow key={info.room.id} cols={cols} row={{ room: info.room, info, index: ++counter }} hover={false} rowProps={dropProps({ type: 'room', roomId: info.room.id }, `room-${info.room.id}`)} rowStyle={dropStyle({ type: 'room', roomId: info.room.id }, `room-${info.room.id}`)} />)}
                   {open && dropRow(g)}
+                  {open && canEdit && (
+                    <tr data-quick-add="">
+                      <td colSpan={cols.length} style={{ padding: '5px 8px', borderBottom: `1px solid ${LINE}` }}>
+                        <div style={{ maxWidth: 320, paddingLeft: 22 }}>
+                          <Typeahead ariaLabel={`Add Guest To ${g.name}`} placeholder="Add Guest…" search={findGuests} onPick={(id) => performDrop({ staffId: id, fromRoomId: null }, t)} onHold={(text) => addHold(g.group, text)} />
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                 </Frag>
               )
             })}
@@ -278,17 +363,43 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
 
         <aside className="travel-hotel-side" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
           <div {...dropProps({ type: 'unassign' }, 'sidebar')} style={{ ...CARD, padding: '10px 12px', ...dropStyle({ type: 'unassign' }, 'sidebar') }}>
-            <div style={{ ...SMALL_LABEL, marginBottom: 8 }}>Needs A Room · {needsRoom.length}</div>
+            <div style={{ ...SMALL_LABEL, marginBottom: 6 }}>Needs A Room · {needsRoom.length}</div>
+            {canEdit && needsRoom.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: FS.small }}>
+                  <button type="button" className="plain-text-btn" onClick={() => setSelected(new Set(needsRoom))} style={link}>Select All</button>
+                  <button type="button" className="plain-text-btn" disabled={!selectedIds.length} onClick={clearSelection} style={{ ...link, opacity: selectedIds.length ? 1 : 0.5 }}>Clear</button>
+                  <span style={{ marginLeft: 'auto', ...muted }}>{selectedIds.length} Selected</span>
+                </div>
+                {selectedIds.length >= 2 && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: FS.small, cursor: 'pointer' }}>
+                    <Check checked={pair} label="Pair As Roommates" onChange={() => setPair(v => !v)} />Pair As Roommates
+                  </label>
+                )}
+                {selectedIds.length > 0 && (
+                  <>
+                    <button ref={assignRef} type="button" onClick={() => setAssignOpen(o => !o)} style={{ ...BTN_S, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>Assign Selected To…<Caret /></button>
+                    <PickMenu anchorRef={assignRef} open={assignOpen} onClose={() => setAssignOpen(false)} value={null} width={220}
+                      options={[{ group: 'Cost Group', items: allGroups.map(g => ({ value: g, label: g || NO_GROUP })) }]} onPick={(g) => assignSelection(selectedIds, { type: 'group', group: g })} />
+                  </>
+                )}
+              </div>
+            )}
             {needsRoom.length === 0 && <div style={{ fontSize: FS.body, ...muted, marginBottom: 8 }}>{drag?.fromRoomId ? 'Drop Here To Unassign' : 'Everyone who needs a room has one. Check Room on the Travelers tab to add people.'}</div>}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {needsRoom.map(id => (
-                <div key={id} draggable={canEdit} onDragStart={startDrag({ staffId: id, fromRoomId: null })} onDragEnd={endDrag}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--text-primary)', borderRadius: 6, padding: '4px 8px', background: 'var(--surface-card)', cursor: canEdit ? 'grab' : 'default', opacity: drag?.staffId === id && !drag.fromRoomId ? 0.4 : 1 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--color-success)', flexShrink: 0 }} />
-                  <span style={{ flex: 1, fontSize: FS.body, fontWeight: 500, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf(id)}</span>
-                  {canEdit && <AssignMenu staffId={id} groups={[...costGroups, ''].filter((g, i, a) => a.indexOf(g) === i)} rooms={rooms} nameOf={nameOf} onAssign={(t) => performDrop({ staffId: id, fromRoomId: null }, t)} />}
-                </div>
-              ))}
+              {needsRoom.map(id => {
+                const on = selected.has(id)
+                const dragging = !!drag && !drag.fromRoomId && (drag.staffId === id || !!drag.staffIds?.includes(id))
+                return (
+                  <div key={id} draggable={canEdit} onDragStart={(e) => startDrag(tileDrag(id))(e)} onDragEnd={endDrag}
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px solid ${on ? 'var(--color-info)' : 'var(--text-primary)'}`, borderRadius: 6, padding: '4px 8px', background: on ? 'color-mix(in srgb, var(--color-info) 10%, transparent)' : 'var(--surface-card)', cursor: canEdit ? 'grab' : 'default', opacity: dragging ? 0.4 : 1, userSelect: 'none' }}>
+                    {canEdit && <Check checked={on} label={`Select ${nameOf(id)}`} onChange={(e) => tick(id, e)} />}
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--color-success)', flexShrink: 0 }} />
+                    <span title={nameOf(id)} style={{ flex: 1, fontSize: FS.body, fontWeight: 500, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf(id)}</span>
+                    {canEdit && <AssignMenu staffId={id} groups={allGroups} rooms={rooms} nameOf={nameOf} onAssign={(t) => performDrop({ staffId: id, fromRoomId: null }, t)} />}
+                  </div>
+                )
+              })}
             </div>
             {canEdit && (
               <div style={{ marginTop: 10 }}>

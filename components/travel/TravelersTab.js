@@ -3,22 +3,19 @@
 // The Travelers tab, built from the approved mockup: one row per person, Inbound and Outbound side by side, grouped by department,
 // a row opens to the full schedule and costs. Colors and type come from the app's tokens.
 import { useMemo, useRef, useState, useEffect } from 'react'
-import { createPortal } from 'react-dom'
 import { quickToast } from '@/lib/quickToast'
 import { getSupabase } from '@/lib/supabase'
 import { TRIP_STATUS_MENU, TRIP_MODES, statusLabel, modeLabel, isEntered, tripDate, tripTime, tripAirport, hasFlightFields, COST_CATEGORIES,
-  upsertTrip, saveSegments, saveCosts, setTripStatus, setTripMode, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
+  upsertTrip, saveSegments, saveCosts, setTripStatus, setTripMode, planStatusChange, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { runRoomOps } from '@/lib/travel/hotelData'
 import { planUncheckRoom } from '@/lib/travel/rooming'
 import { formatTime } from '@/lib/travel/time'
 import { describeTrip } from '@/lib/travelRework'
-import { useAnchoredMenu } from '@/components/staffing/popup'
-import { Z_MENU } from '@/components/staffing/shared'
 import TripModal from './TripModal'
 import { TableShell, BodyRow, GroupRow, ExpandRow, EmptyRow } from './DataTable'
-import { Chevron, Caret, ModeIcon, ModeIcons, PickText } from './cells'
-import { FS, CARD, LINE, SMALL_LABEL, BTN_S, Chip, Pill, STATUS_TONE, fmtDay, personName, money, Check } from './shared'
+import { Chevron, Caret, ModeIcon, ModeIcons, PickText, PickMenu } from './cells'
+import { FS, CARD, LINE, SMALL_LABEL, BTN_S, Chip, Pill, STATUS_TONE, CHIP_TONES, fmtDay, personName, money, Check } from './shared'
 
 const DIRS = [{ key: 'both', label: 'Both' }, { key: 'in', label: 'Travel To' }, { key: 'out', label: 'Travel From' }]
 const RANK = { hold: 0, good_to_book: 1, needs_approval: 2, booked: 3 }
@@ -34,32 +31,17 @@ function personStatus(list) {
   return live.reduce((m, t) => (RANK[t.status] < RANK[m] ? t.status : m), 'booked')
 }
 
-function StatusMenu({ canEdit, onChange, status, enabled = true }) {
+// The status pill on every row: a button with a caret that opens the status menu (the current one is checked).
+function StatusMenu({ canEdit, onChange, status, hasTrips = true, person = true }) {
   const [open, setOpen] = useState(false)
-  const anchorRef = useRef(null)
-  const menuRef = useRef(null)
-  const style = useAnchoredMenu(anchorRef, open, 190, TRIP_STATUS_MENU.length * 34 + 12)
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e) => { if (!menuRef.current?.contains(e.target) && !anchorRef.current?.contains(e.target)) setOpen(false) }
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
-  }, [open])
-  const interactive = canEdit && enabled
+  const ref = useRef(null)
+  const interactive = canEdit && person
+  const options = TRIP_STATUS_MENU.map(o => ({ value: o.value, label: o.label, icon: <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: '50%', flexShrink: 0, border: CHIP_TONES[STATUS_TONE[o.value]].border, background: o.value === 'hold' ? '#FFD60A' : CHIP_TONES[STATUS_TONE[o.value]].color }} />, disabled: o.value === 'cancelled' && !hasTrips, hint: o.value === 'cancelled' && !hasTrips ? 'No Trip Yet' : '' }))
   return (
     <>
-      <Chip tone={STATUS_TONE[status]} anchorRef={anchorRef} title={interactive ? 'Click To Change Status' : undefined} onClick={interactive ? (e) => { e.stopPropagation(); setOpen(o => !o) } : undefined}>{statusLabel(status)}{interactive ? <Caret /> : null}</Chip>
-      {open && style && createPortal(
-        <div ref={menuRef} role="menu" style={{ ...style, zIndex: Z_MENU, background: 'var(--surface-card)', border: `1px solid ${LINE}`, borderRadius: 10, padding: 4, boxShadow: '0 8px 28px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
-          {TRIP_STATUS_MENU.map(o => (
-            <div key={o.value} role="menuitem" onClick={() => { setOpen(false); if (o.value !== status) onChange(o.value) }}
-              style={{ padding: '6px 8px', borderRadius: 6, cursor: 'pointer' }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'var(--glass-tile-hover)' }} onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}>
-              <Chip tone={STATUS_TONE[o.value]}>{o.label}</Chip>
-            </div>
-          ))}
-        </div>, document.body)}
+      <Chip tone={STATUS_TONE[status]} anchorRef={ref} disabled={!interactive} title={interactive ? 'Click To Change Status' : !person ? 'Assign Someone On The Staffing Grid First' : undefined}
+        onClick={interactive ? (e) => { e.stopPropagation(); setOpen(o => !o) } : undefined}>{statusLabel(status)}<Caret /></Chip>
+      <PickMenu anchorRef={ref} open={open} onClose={() => setOpen(false)} options={options} value={status} onPick={(v) => { if (v !== status || !hasTrips) onChange(v) }} width={200} />
     </>
   )
 }
@@ -148,7 +130,15 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
     try { await undoable(message, [eventId], fn) } catch (e) { console.error(e); quickToast(`Could not save: ${e.message}`) }
     reload()
   }
-  const setStatuses = (p, status) => run(`${personName(p.staff)}: ${statusLabel(status)}`, async () => { for (const t of p.list) await setTripStatus(getSupabase(), t.id, status) })
+  const setStatuses = (p, status) => {
+    const plan = planStatusChange(trips.filter(t => t.staff_id === p.staff_id), status)
+    if (!plan.update.length && !plan.create.length) return
+    run(`${personName(p.staff)}: ${statusLabel(status)}`, async () => {
+      const sb = getSupabase()
+      for (const id of plan.update) await setTripStatus(sb, id, status)
+      for (const direction of plan.create) await upsertTrip(sb, eventId, p.staff_id, direction, { mode: 'flying', status })
+    })
+  }
   const removeTrip = (trip) => { if (!confirm(`Delete this trip for ${nameOf(trip.staff_id)}?`)) return; run('Trip deleted', () => deleteTrip(getSupabase(), trip.id)) }
   const copyReturn = async (trip) => {
     let made = null
@@ -193,7 +183,7 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
     { key: 'role', label: 'Role', width: 10, wrap: true, render: p => p.role },
     { key: 'name', label: 'Name', width: 18, wrap: true, render: p => (p.tbd ? <span style={{ ...link, fontStyle: 'italic', fontWeight: 600 }}>TBD</span> : <b>{personName(p.staff)}</b>) },
     { key: 'mode', label: 'Mode', width: 5, render: p => <ModeIcons toMode={p.inT?.mode} fromMode={p.outT?.mode} /> },
-    { key: 'status', label: 'Status', width: 11, render: p => <div onClick={e => e.stopPropagation()}><StatusMenu canEdit={canEdit} enabled={p.list.length > 0} status={p.status} onChange={(st) => setStatuses(p, st)} /></div> },
+    { key: 'status', label: 'Status', width: 11, render: p => <div onClick={e => e.stopPropagation()}><StatusMenu canEdit={canEdit} person={!p.tbd} hasTrips={p.list.length > 0} status={p.status} onChange={(st) => setStatuses(p, st)} /></div> },
     ...(showIn ? [{ key: 'in', label: 'Inbound · Final Arrival', width: both ? 17 : 34, wrap: true, render: p => <Leg trip={p.inT} /> }] : []),
     ...(showOut ? [{ key: 'out', label: 'Outbound · First Departure', width: both ? 17 : 34, wrap: true, render: p => <Leg trip={p.outT} /> }] : []),
     { key: 'room', label: 'Room', width: 5, align: 'center', render: box('needs_room', 'Room') },

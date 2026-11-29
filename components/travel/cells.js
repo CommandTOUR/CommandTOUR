@@ -40,7 +40,7 @@ export function ModeIcons({ toMode, fromMode }) {
 }
 
 // ── popup menu ──────────────────────────────────────────────────────────
-// options: [{ value, label, icon?, hint? }] or [{ group: 'Name', items: [...] }]
+// options: [{ value, label, icon?, hint?, disabled? }] or [{ group: 'Name', items: [...] }]
 export function PickMenu({ anchorRef, open, onClose, options, value, onPick, searchable, width = 220 }) {
   const menuRef = useRef(null)
   const [q, setQ] = useState('')
@@ -57,14 +57,14 @@ export function PickMenu({ anchorRef, open, onClose, options, value, onPick, sea
   if (!open || !style) return null
   const match = (o) => !q.trim() || String(o.label).toLowerCase().includes(q.trim().toLowerCase())
   const item = (o) => (
-    <div key={String(o.value)} role="menuitem" onClick={() => { onClose(); onPick(o.value) }}
-      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', borderRadius: 6, cursor: 'pointer', fontSize: FS.body, color: 'var(--text-primary)', fontWeight: o.value === value ? 700 : 400 }}
-      onMouseEnter={e => { e.currentTarget.style.background = 'var(--glass-tile-hover)' }} onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}>
+    <div key={String(o.value)} role="menuitem" aria-disabled={!!o.disabled} onClick={(e) => { e.stopPropagation(); if (o.disabled) return; onClose(); onPick(o.value) }}
+      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 8px', borderRadius: 6, cursor: o.disabled ? 'default' : 'pointer', fontSize: FS.body, color: o.disabled ? 'var(--text-muted-legible)' : 'var(--text-primary)', opacity: o.disabled ? 0.7 : 1, fontWeight: o.value === value ? 700 : 400 }}
+      onMouseEnter={e => { if (!o.disabled) e.currentTarget.style.background = 'var(--glass-tile-hover)' }} onMouseLeave={e => { e.currentTarget.style.background = 'transparent' }}>
       {o.icon || null}<span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.label}</span>{o.hint ? <span style={{ ...muted, fontSize: FS.small }}>{o.hint}</span> : null}{o.value === value ? <IconCheck size={ICON_SIZE} stroke={2} aria-hidden="true" /> : null}
     </div>
   )
   return createPortal(
-    <div ref={menuRef} role="menu" style={{ ...style, zIndex: Z_MENU, overflowY: 'auto', background: 'var(--surface-card)', border: `1px solid ${LINE}`, borderRadius: 10, padding: 4, boxShadow: '0 8px 28px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
+    <div ref={menuRef} role="menu" onClick={e => e.stopPropagation()} style={{ ...style, zIndex: Z_MENU, overflowY: 'auto', background: 'var(--surface-card)', border: `1px solid ${LINE}`, borderRadius: 10, padding: 4, boxShadow: '0 8px 28px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
       {searchable && <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search" className="plain-cell" style={{ margin: '2px 4px 6px', width: 'calc(100% - 8px)', borderBottom: `1px solid ${LINE}` }} />}
       {options.map((o, i) => (o.group
         ? (o.items.filter(match).length ? <div key={o.group || i}><div style={{ ...SMALL_LABEL, padding: '6px 8px 2px' }}>{o.group}</div>{o.items.filter(match).map(item)}</div> : null)
@@ -89,10 +89,49 @@ export function PickText({ value, options, onPick, disabled, placeholder = '—'
   )
 }
 
-// Plain text that moves to the next value each click (Type, Parking)
-export function CycleText({ value, values, onChange, disabled, format = (v) => v, title = 'Click To Change', ariaLabel }) {
-  const i = Math.max(0, values.indexOf(value))
-  return <button type="button" className="plain-text-btn" aria-label={ariaLabel} title={disabled ? undefined : title} disabled={disabled} onClick={() => onChange(values[(i + 1) % values.length])} style={{ cursor: disabled ? 'default' : 'pointer' }}>{format(values.includes(value) ? value : values[0])}</button>
+// ── typeahead ───────────────────────────────────────────────────────────
+// A plain-text search that opens results below it. search(text) -> [{ id, name, onEvent, roomed }]. Enter or a click picks.
+// With onHold, text that matches nobody offers "Add Hold: <text>".
+export function Typeahead({ search, onPick, onHold, placeholder, ariaLabel, autoFocus, onDone, style }) {
+  const [q, setQ] = useState('')
+  const [focus, setFocus] = useState(false)
+  const [at, setAt] = useState(0)
+  const ref = useRef(null)
+  const text = q.trim()
+  const results = text ? search(text) : []
+  const choices = [
+    ...results.map(r => ({ key: r.id, label: r.name, hint: r.roomed ? 'Already In A Room' : r.onEvent ? '' : 'Not On Event', disabled: r.roomed, run: () => onPick(r.id) })),
+    ...(onHold && text && results.length === 0 ? [{ key: '__hold__', label: `Add Hold: ${text}`, run: () => onHold(text) }] : []),
+  ]
+  const firstOk = choices.findIndex(c => !c.disabled)
+  const active = choices[at] && !choices[at].disabled ? at : firstOk
+  const open = focus && !!text
+  const menu = useAnchoredMenu(ref, open, 260, Math.min(300, Math.max(1, choices.length) * 30 + 12))
+  const choose = (c) => { if (!c || c.disabled) return; setQ(''); setAt(0); c.run(); onDone?.() }
+  const step = (d) => { let i = active; for (let n = 0; n < choices.length; n++) { i = (i + d + choices.length) % choices.length; if (!choices[i].disabled) break } setAt(i) }
+  return (
+    <>
+      <input ref={ref} className="plain-cell" role="combobox" aria-expanded={open} aria-label={ariaLabel || placeholder} autoFocus={autoFocus} value={q} placeholder={placeholder} style={style}
+        onChange={e => { setQ(e.target.value); setAt(0) }} onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); onDone?.() }}
+        onKeyDown={e => {
+          if (e.key === 'Enter') { e.preventDefault(); choose(choices[active]) }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); step(1) }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1) }
+          else if (e.key === 'Escape') { setQ(''); e.currentTarget.blur() }
+        }} />
+      {open && menu && createPortal(
+        <div role="listbox" style={{ ...menu, zIndex: Z_MENU, overflowY: 'auto', background: 'var(--surface-card)', border: `1px solid ${LINE}`, borderRadius: 10, padding: 4, boxShadow: '0 8px 28px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
+          {choices.length === 0 && <div style={{ padding: '5px 8px', fontSize: FS.body, ...muted }}>No Match</div>}
+          {choices.map((c, i) => (
+            <div key={c.key} role="option" aria-selected={i === active} aria-disabled={!!c.disabled} onMouseDown={e => { e.preventDefault(); choose(c) }} onMouseEnter={() => { if (!c.disabled) setAt(i) }}
+              style={{ display: 'flex', gap: 8, padding: '5px 8px', borderRadius: 6, cursor: c.disabled ? 'default' : 'pointer', fontSize: FS.body, background: i === active ? 'var(--glass-tile-hover)' : 'transparent', color: c.disabled ? 'var(--text-muted-legible)' : 'var(--text-primary)' }}>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.label}</span>
+              {c.hint ? <span style={{ fontSize: FS.small, ...muted, whiteSpace: 'nowrap' }}>{c.hint}</span> : null}
+            </div>
+          ))}
+        </div>, document.body)}
+    </>
+  )
 }
 
 // ── date picker ─────────────────────────────────────────────────────────

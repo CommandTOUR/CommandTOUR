@@ -57,7 +57,7 @@ export default function GroundTab({ eventId, data, canEdit, reload }) {
   const tripCols = (direction) => [
     { key: 'time', label: direction === 'in' ? 'Arrives' : 'Leaves', width: 9, render: r => (r.time ? formatTime(r.time) : <span style={muted}>{r.trip.mode === 'books_own' ? 'Not Tracked' : r.trip.segments.length ? 'TBD' : r.trip.mode === 'driving' || r.trip.mode === 'carpool' ? 'Driving' : 'TBD'}</span>) },
     { key: 'name', label: 'Name', width: 14, wrap: true, render: r => <b>{personName(r.trip.staff)}</b> },
-    { key: 'flight', label: 'Flight', width: 10, render: r => { const s = direction === 'in' ? r.trip.segments[r.trip.segments.length - 1] : r.trip.segments[0]; return [s?.airline, s?.flight_number].filter(Boolean).join(' ') || '—' } },
+    { key: 'flight', label: 'Flight', width: 10, wrap: true, render: r => { const s = direction === 'in' ? r.trip.segments[r.trip.segments.length - 1] : r.trip.segments[0]; return [s?.airline, s?.flight_number].filter(Boolean).join(' ') || '—' } },
     { key: 'airport', label: 'Airport', width: 8, render: r => tripAirport(r.trip) || '—' },
     { key: 'method', label: direction === 'in' ? 'Getting To The Hotel' : 'Getting To The Airport', width: 15, render: r => <MethodMenu value={r.leg?.method} disabled={!canEdit || busy} onPick={(m) => saveLeg(r.trip.staff_id, direction, { method: m })} /> },
     { key: 'pickup', label: 'Pickup Details', width: 22, wrap: true, render: r => !r.leg ? '—' : (

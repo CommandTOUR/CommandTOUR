@@ -34,11 +34,11 @@ export function fmtDay(d) {
 export const money = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? '—' : '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 export const personName = (s) => (s ? (s.display_name?.trim() || `${s.first_name || ''} ${s.last_name || ''}`.trim()) : '') || 'Unnamed'
 
-export function Chip({ tone: t = 'grey', children, onClick, anchorRef, title }) {
-  return (
-    <span ref={anchorRef} title={title} role={onClick ? 'button' : undefined} onClick={onClick}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: FS.small, fontWeight: 600, padding: '2px 9px', borderRadius: 999, whiteSpace: 'nowrap', cursor: onClick ? 'pointer' : 'default', userSelect: 'none', ...CHIP_TONES[t] }}>{children}</span>
-  )
+// A status chip. With onClick it is a real button.
+export function Chip({ tone: t = 'grey', children, onClick, anchorRef, title, disabled }) {
+  const style = { display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: 'inherit', fontSize: FS.small, fontWeight: 600, lineHeight: 1.4, padding: '2px 9px', borderRadius: 999, whiteSpace: 'nowrap', userSelect: 'none', ...CHIP_TONES[t] }
+  if (onClick || disabled) return <button type="button" ref={anchorRef} title={title} disabled={disabled} onClick={onClick} style={{ ...style, cursor: disabled ? 'default' : 'pointer' }}>{children}</button>
+  return <span ref={anchorRef} title={title} style={style}>{children}</span>
 }
 
 // Round pill used for the Both / Travel To / Travel From control and the status filters: same height and radius, selected = filled
@@ -57,8 +57,8 @@ export function Check({ checked, onChange, disabled, label }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'center' }}>
       <div role="checkbox" aria-checked={checked} aria-label={label} tabIndex={disabled ? -1 : 0}
-        onClick={(e) => { e.stopPropagation(); if (!disabled) onChange() }}
-        onKeyDown={(e) => { if (!disabled && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); onChange() } }}
+        onClick={(e) => { e.stopPropagation(); if (!disabled) onChange(e) }}
+        onKeyDown={(e) => { if (!disabled && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); onChange(e) } }}
         style={{ width: 18, height: 18, boxSizing: 'border-box', borderRadius: 4, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.6 : 1, background: checked ? 'color-mix(in srgb, var(--color-success) 22%, transparent)' : 'transparent', border: `1.5px solid ${checked ? 'var(--color-success)' : 'var(--border-stronger)'}`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         {checked && <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2 6L5 9L10 3" stroke="var(--color-success)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}
       </div>
