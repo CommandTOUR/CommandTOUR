@@ -8,12 +8,12 @@ import { getSupabase } from '@/lib/supabase'
 import { isLive, tripDate, tripTime, tripAirport, showsSegments } from '@/lib/travel/trips'
 import { GROUND_METHODS, methodLabel, writeRide, buildRides, suggestRides, planGroup, planRemoveRider, planRideEdit, addRentalCar, updateRentalCar, deleteRentalCar } from '@/lib/travel/ground'
 import { parseTime, formatTime } from '@/lib/travel/time'
-import { TableShell, BodyRow, GroupRow, EmptyRow } from './DataTable'
+import { TableShell, BodyRow, GroupRow, EmptyRow, TotalRow } from './DataTable'
 import { Caret, DatePick, PickMenu, PickText, Riders } from './cells'
-import { FS, LINE, SMALL_LABEL, BTN_S, Chip, Check, InlineInput, InlineMoney, fmtDay, personName, money, CARD } from './shared'
+import { FS, SMALL_LABEL, BTN_S, Chip, Check, InlineInput, InlineMoney, fmtDay, personName, money, CARD, SectionHead, Empty, CARD_PAD, BLOCK_GAP, LINK_BTN } from './shared'
 
 const muted = { color: 'var(--text-muted-legible)' }
-const action = { color: 'var(--color-info)', fontSize: FS.small, fontWeight: 600 }
+const action = LINK_BTN
 
 // Method: plain text that opens a popup menu. With no method yet it is the yellow "Needs Plan" status pill.
 function MethodMenu({ value, onPick, disabled }) {
@@ -89,13 +89,13 @@ export default function GroundTab({ eventId, data, canEdit, reload, undoable }) 
   const tripCols = (direction, rides) => [
     { key: 'select', label: '', width: 32, align: 'center', render: ({ ride, index }) => (canEdit ? <Check checked={ride.rows.every(r => selected[direction].has(r.staffId))} label={`Select ${ride.rows.map(r => r.name).join(', ')}`} onChange={(e) => tick(direction, rides, index, e)} /> : null) },
     { key: 'time', label: direction === 'in' ? 'Arrives' : 'Leaves', width: 84, wrap: true, render: ({ ride }) => { const times = unique(ride.rows.map(r => r.time)).sort(); return times.length ? [times[0], times.length > 1 ? times[times.length - 1] : null].filter(Boolean).map(formatTime).join(' – ') : <span style={muted}>{noTime(ride.rows[0].trip)}</span> } },
-    { key: 'name', label: 'Name', width: 176, wrap: true, render: ({ ride }) => {
+    { key: 'name', label: 'Name', width: 176, wide: 220, xwide: 300, wrap: true, render: ({ ride }) => {
       const others = rides.filter(o => o !== ride && o.rows.length === 1 && o.date === ride.date).flatMap(o => o.rows)
       return (
         <div style={{ lineHeight: 1.35 }}>
           <Riders bold names={ride.rows.map(r => r.name)} />
           {ride.rows.length > 1 && canEdit && (
-            <div style={{ display: 'flex', gap: 12 }}>
+            <div style={{ display: 'flex', columnGap: 12, flexWrap: 'wrap' }}>
               <PickText ariaLabel="Add Rider" title="Add Rider" value={null} searchable width={230} disabled={busy || !others.length} options={others.map(r => ({ value: r.staffId, label: r.name }))}
                 onPick={(id) => group(direction, [...ride.rows, others.find(r => r.staffId === id)])}><span style={action}>Add Rider</span></PickText>
               <PickText ariaLabel="Remove From Ride" title="Remove From Ride" value={null} width={230} disabled={busy} options={ride.rows.map(r => ({ value: r.staffId, label: r.name }))}
@@ -129,25 +129,24 @@ export default function GroundTab({ eventId, data, canEdit, reload, undoable }) 
     const picked = rides.flatMap(r => r.rows).filter(r => selected[direction].has(r.staffId))
     const suggestions = canEdit ? suggestRides(rides) : []
     return (
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 30, marginBottom: 8 }}>
-          <div style={SMALL_LABEL}>{title}</div>
+      <div style={{ marginBottom: BLOCK_GAP }}>
+        <SectionHead title={title}>
           {picked.length > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: FS.small }}>
               <span style={muted}>{picked.length} Selected</span>
               <button type="button" disabled={busy || picked.length < 2} onClick={() => group(direction, picked)} style={{ ...BTN_S, opacity: picked.length < 2 ? 0.5 : 1 }}>Group As One Ride</button>
-              <button type="button" className="plain-text-btn" onClick={() => clearSelection(direction)} style={action}>Clear</button>
+              <button type="button" onClick={() => clearSelection(direction)} style={action}>Clear</button>
             </div>
           )}
-        </div>
+        </SectionHead>
         {suggestions.map(sg => (
-          <div key={sg.key} data-ride-suggestion="" style={{ ...CARD, padding: '6px 12px', marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: FS.body }}>
+          <div key={sg.key} data-ride-suggestion="" style={{ ...CARD, padding: CARD_PAD, marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: FS.body }}>
             <span><b>Same Ride?</b> <span style={muted}>{fmtDay(sg.date)} · {formatTime(sg.time)} · {methodLabel(sg.method)}{sg.location ? ` · ${sg.location}` : ''} ·</span> <Riders names={sg.rows.map(r => r.name)} /></span>
             <button type="button" disabled={busy} onClick={() => group(direction, sg.rows)} style={BTN_S}>Group As One Ride</button>
           </div>
         ))}
         <TableShell cols={cols}>
-          {rides.length === 0 && <EmptyRow cols={cols}>No {direction === 'in' ? 'Arrivals' : 'Departures'} Yet. Add Trips On The Travelers Tab.</EmptyRow>}
+          {rides.length === 0 && <EmptyRow cols={cols}><Empty title={`No ${direction === 'in' ? 'Arrivals' : 'Departures'} Yet`} hint="Add trips on the Travelers tab." /></EmptyRow>}
           {byDay.map(g => { const count = g.rides.reduce((n, x) => n + x.ride.rows.length, 0); return (
             <Fragment2 key={g.date || 'none'}>
               <GroupRow cols={cols}>{g.date ? fmtDay(g.date) : 'No Date Entered'} · {count} {direction === 'in' ? (count === 1 ? 'Arrival' : 'Arrivals') : (count === 1 ? 'Departure' : 'Departures')}</GroupRow>
@@ -174,48 +173,47 @@ export default function GroundTab({ eventId, data, canEdit, reload, undoable }) 
     )
   }
   const rentalCols = [
-    { key: 'vendor', label: 'Vendor', width: 100, render: c => <InlineInput ariaLabel="Vendor" disabled={!canEdit} value={c.vendor} onSave={v => upd(c.id, { vendor: v })} /> },
-    { key: 'class', label: 'Class', width: 110, render: c => <InlineInput ariaLabel="Car Class" disabled={!canEdit} value={c.car_class} onSave={v => upd(c.id, { car_class: v })} /> },
-    { key: 'driver', label: 'Driver', width: 160, render: c => driverOptions(c) },
-    { key: 'riders', label: 'Riders', flex: true, min: 110, wrap: true, render: c => <Riders names={ridersOf(c)} /> },
+    { key: 'vendor', label: 'Vendor', width: 90, render: c => <InlineInput ariaLabel="Vendor" disabled={!canEdit} value={c.vendor} onSave={v => upd(c.id, { vendor: v })} /> },
+    { key: 'class', label: 'Class', width: 112, render: c => <InlineInput ariaLabel="Car Class" disabled={!canEdit} value={c.car_class} onSave={v => upd(c.id, { car_class: v })} /> },
+    { key: 'driver', label: 'Driver', width: 130, render: c => driverOptions(c) },
+    { key: 'riders', label: 'Riders', width: 120, wide: 190, xwide: 260, wrap: true, render: c => <Riders names={ridersOf(c)} /> },
     { key: 'dates', label: 'Pickup / Return', flex: true, min: 230, wrap: true, render: c => (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><span style={{ ...muted, fontSize: FS.small, minWidth: 48 }}>Pickup</span><span style={{ minWidth: 92, flexShrink: 0 }}><DatePick ariaLabel="Pickup Date" disabled={!canEdit} value={c.pickup_date} onPick={v => upd(c.id, { pickup_date: v })} /></span><InlineInput ariaLabel="Pickup Location" disabled={!canEdit} value={c.pickup_location} placeholder="Location" onSave={v => upd(c.id, { pickup_location: v })} /></div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><span style={{ ...muted, fontSize: FS.small, minWidth: 48 }}>Return</span><span style={{ minWidth: 92, flexShrink: 0 }}><DatePick ariaLabel="Return Date" disabled={!canEdit} value={c.return_date} onPick={v => upd(c.id, { return_date: v })} /></span><InlineInput ariaLabel="Return Location" disabled={!canEdit} value={c.return_location} placeholder="Location" onSave={v => upd(c.id, { return_location: v })} /></div>
       </div>) },
-    { key: 'confirmation', label: 'Confirmation', width: 110, render: c => <InlineInput ariaLabel="Confirmation" disabled={!canEdit} value={c.confirmation_number} onSave={v => upd(c.id, { confirmation_number: v })} /> },
-    { key: 'estimated', label: 'Budget', width: 86, align: 'right', render: c => <InlineMoney ariaLabel="Budget" disabled={!canEdit} value={c.estimated_cost} onSave={v => upd(c.id, { estimated_cost: v })} /> },
-    { key: 'actual', label: 'Actual', width: 86, align: 'right', render: c => <InlineMoney ariaLabel="Actual" disabled={!canEdit} value={c.actual_cost} onSave={v => upd(c.id, { actual_cost: v })} /> },
-    { key: 'remove', label: '', width: 34, align: 'center', render: c => (canEdit ? <span role="button" aria-label="Remove Rental Car" title="Remove Rental Car" onClick={() => { if (confirm('Remove this rental car? Anyone linked to it goes back to Needs Plan.')) guard(() => deleteRentalCar(getSupabase(), c.id)) }} style={{ cursor: 'pointer', color: 'var(--color-danger)' }}>×</span> : null) },
+    { key: 'confirmation', label: 'Confirmation', width: 122, render: c => <InlineInput ariaLabel="Confirmation" disabled={!canEdit} value={c.confirmation_number} onSave={v => upd(c.id, { confirmation_number: v })} /> },
+    { key: 'estimated', label: 'Budget', width: 80, align: 'right', render: c => <InlineMoney ariaLabel="Budget" disabled={!canEdit} value={c.estimated_cost} onSave={v => upd(c.id, { estimated_cost: v })} /> },
+    { key: 'actual', label: 'Actual', width: 80, align: 'right', render: c => <InlineMoney ariaLabel="Actual" disabled={!canEdit} value={c.actual_cost} onSave={v => upd(c.id, { actual_cost: v })} /> },
+    { key: 'remove', label: '', width: 30, align: 'center', render: c => (canEdit ? <span role="button" aria-label="Remove Rental Car" title="Remove Rental Car" onClick={() => { if (confirm('Remove this rental car? Anyone linked to it goes back to Needs Plan.')) guard(() => deleteRentalCar(getSupabase(), c.id)) }} style={{ cursor: 'pointer', color: 'var(--color-danger)' }}>×</span> : null) },
   ]
 
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingBottom: 12 }}>
       {section('in', 'Airport Arrivals')}
 
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 0 8px' }}>
-          <div style={{ ...SMALL_LABEL }}>Rental Cars · {rentals.length}</div>
+      <div style={{ marginBottom: BLOCK_GAP }}>
+        <SectionHead title={`Rental Cars · ${rentals.length}`}>
           {canEdit && <button type="button" disabled={busy} onClick={() => guard(() => addRentalCar(getSupabase(), eventId, {}))} style={BTN_S}>Add Rental Car</button>}
-        </div>
+        </SectionHead>
         {needsCar.length > 0 && (
-          <div style={{ ...CARD, padding: '8px 12px', marginBottom: 8, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <div style={{ ...CARD, padding: CARD_PAD, marginBottom: 8, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
             <span style={SMALL_LABEL}>Needs A Rental Car · {needsCar.length}</span>
             {needsCar.map(id => (
               <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Chip tone="yellow">{nameOf(id)}</Chip>
+                <Chip tone="grey">{nameOf(id)}</Chip>
                 {canEdit && <button type="button" disabled={busy} onClick={() => guard(() => addRentalCar(getSupabase(), eventId, { staff_id: id }))} style={BTN_S}>Add Car</button>}
               </span>
             ))}
           </div>
         )}
         <TableShell cols={rentalCols}>
-          {rentals.length === 0 && <EmptyRow cols={rentalCols}>No rental cars yet.</EmptyRow>}
+          {rentals.length === 0 && <EmptyRow cols={rentalCols}><Empty title="No Rental Cars Yet" /></EmptyRow>}
           {rentals.map(c => <BodyRow key={c.id} cols={rentalCols} row={c} hover={false} />)}
           {rentals.length > 0 && (
-            <tr><td colSpan={rentalCols.length} style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, borderBottom: `1px solid ${LINE}` }}>
+            <TotalRow cols={rentalCols}>
               Total · Budget {money(rentals.reduce((a, c) => a + (Number(c.estimated_cost) || 0), 0))} · Actual {rentals.some(c => c.actual_cost !== null && c.actual_cost !== undefined) ? money(rentals.reduce((a, c) => a + (Number(c.actual_cost) || 0), 0)) : '—'}
-            </td></tr>
+            </TotalRow>
           )}
         </TableShell>
       </div>

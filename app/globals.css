@@ -528,3 +528,9 @@ html, body {
 .row-more { font-family: inherit; font-size: var(--font-size-title); line-height: 1; background: none; border: 0; border-radius: 4px; padding: 0 1px; cursor: pointer; color: var(--text-primary); opacity: 0; }
 tr:hover .row-more, .row-more:focus-visible, .row-more[aria-expanded="true"] { opacity: 1; }
 @media (hover: none) { .row-more { opacity: 1; } }
+
+/* Travel tables: fixed columns have three widths (laptop, from 1400px, from 1700px); only text-heavy columns grow beyond that */
+.travel-table { min-width: var(--m1); }
+.travel-table col.tcol { width: var(--w1); }
+@media (min-width: 1400px) { .travel-table { min-width: var(--m2); } .travel-table col.tcol { width: var(--w2); } }
+@media (min-width: 1700px) { .travel-table { min-width: var(--m3); } .travel-table col.tcol { width: var(--w3); } }

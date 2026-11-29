@@ -79,7 +79,7 @@ export default function TravelWorkspace({ eventId, event }) {
       </div>
 
       {error && <div role="alert" style={{ fontSize: FS.body, color: 'var(--color-danger)', marginBottom: 8 }}>{error}</div>}
-      {loading ? <div style={{ fontSize: FS.tab, color: 'var(--text-muted-legible)' }}>Loading...</div> : (
+      {loading ? <div style={{ fontSize: FS.body, color: 'var(--text-muted-legible)' }}>Loading…</div> : (
         <>
           {tab === 'travelers' && <TravelersTab eventId={eventId} data={data} canEdit={canEdit} undoable={undoable} reload={reload} modalRequest={modalRequest} onModalHandled={() => setModalRequest(0)} />}
           {tab === 'ground' && <GroundTab eventId={eventId} data={data} canEdit={canEdit} reload={reload} undoable={undoable} />}

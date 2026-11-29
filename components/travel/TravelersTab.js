@@ -15,7 +15,7 @@ import { describeTrip } from '@/lib/travelRework'
 import TripModal from './TripModal'
 import { TableShell, BodyRow, GroupRow, ExpandRow, EmptyRow } from './DataTable'
 import { Chevron, Caret, ModeIcon, ModeIcons, PickText, PickMenu, DatePick } from './cells'
-import { FS, CARD, LINE, SMALL_LABEL, BTN_S, Chip, Pill, STATUS_TONE, CHIP_TONES, InlineInput, fmtDay, personName, money, Check } from './shared'
+import { FS, LINE, SMALL_LABEL, BTN_S, Chip, Pill, STATUS_TONE, CHIP_TONES, InlineInput, fmtDay, personName, money, Check, Empty, CARD_PAD, BLOCK_GAP, LINK_BTN } from './shared'
 
 const DIRS = [{ key: 'both', label: 'Both' }, { key: 'in', label: 'Travel To' }, { key: 'out', label: 'Travel From' }]
 const RANK = { hold: 0, good_to_book: 1, needs_approval: 2, booked: 3 }
@@ -46,25 +46,32 @@ function StatusMenu({ canEdit, onChange, status, hasTrips = true, person = true 
   )
 }
 
-// Two rows. Flying or rail: "Delta 1234 · 2:30 PM" over the mode icon and the airport code. Every other mode: one row with the icon.
-// Only the parts that exist are shown. The date follows the airport so rows still read in order.
+// Two rows. Flying or rail: "Delta 1234 · 2:30 PM" over the mode icon and the airport code. Other modes: the icon and mode over the date and time.
+// Only the parts that exist are shown.
 function Leg({ trip }) {
   if (!trip) return <span style={link}>Not Entered</span>
   const date = tripDate(trip) ? fmtDay(tripDate(trip)) : ''
   const time = tripTime(trip) ? formatTime(tripTime(trip)) : ''
-  const row = { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+  const row = { display: 'flex', alignItems: 'center', columnGap: 4, rowGap: 0, minWidth: 0, flexWrap: 'wrap' } // wraps rather than cutting a time or date off
+  // times and dates never break in the middle: each stays on one line and the line wraps between them
+  const parts = (list) => list.filter(Boolean).map((p, i, all) => <span key={p} style={{ whiteSpace: 'nowrap' }}>{p}{i < all.length - 1 ? ' ·' : ''}</span>)
   if (!showsSegments(trip.mode)) {
-    return <div style={row}><ModeIcon mode={trip.mode} /><span>{modeLabel(trip.mode)}</span>{(date || time) && <span style={link}>· {[date, time].filter(Boolean).join(' · ')}</span>}</div>
+    return (
+      <div style={{ lineHeight: 1.35 }}>
+        <div style={row}><ModeIcon mode={trip.mode} size={14} /><span>{modeLabel(trip.mode)}</span></div>
+        {(date || time) && <div style={{ ...row, columnGap: 4, ...link }}>{parts([date, time])}</div>}
+      </div>
+    )
   }
   const lead = trip.direction === 'in' ? trip.segments[trip.segments.length - 1] : trip.segments[0]
   const carrier = [lead?.airline, lead?.flight_number].filter(Boolean).join(' ')
-  const first = [carrier, time].filter(Boolean).join(' · ')
+  const first = [carrier, time].filter(Boolean)
   const port = tripAirport(trip)
   const second = [port, date].filter(Boolean)
   return (
     <div style={{ lineHeight: 1.35 }}>
-      {first && <div style={{ ...row }}>{first}</div>}
-      {(second.length > 0 || !first) && <div style={{ ...row, color: first ? 'var(--text-muted-legible)' : 'inherit' }}><ModeIcon mode={trip.mode} size={14} />{second.length ? <span>{second.join(' · ')}</span> : <span style={link}>Details Not Entered</span>}</div>}
+      {first.length > 0 && <div style={{ ...row, columnGap: 4 }}>{parts(first)}</div>}
+      {(second.length > 0 || !first.length) && <div style={{ ...row, columnGap: 4, color: first.length ? 'var(--text-muted-legible)' : 'inherit' }}><ModeIcon mode={trip.mode} size={14} />{second.length ? parts(second) : <span style={link}>Details Not Entered</span>}</div>}
     </div>
   )
 }
@@ -180,20 +187,20 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
   const showIn = dir !== 'out', showOut = dir !== 'in'
   const both = showIn && showOut
   const cols = [
-    { key: 'role', label: 'Role', width: 115, wrap: true, render: p => p.role },
-    { key: 'name', label: 'Name', width: 190, wrap: true, render: p => (p.tbd ? <span style={{ ...link, fontStyle: 'italic', fontWeight: 600 }}>TBD</span> : <b>{personName(p.staff)}</b>) },
-    { key: 'mode', label: 'Mode', width: 64, render: p => <ModeIcons toMode={p.inT?.mode} fromMode={p.outT?.mode} /> },
-    { key: 'status', label: 'Status', width: 152, render: p => <div onClick={e => e.stopPropagation()}><StatusMenu canEdit={canEdit} person={!p.tbd} hasTrips={p.list.length > 0} status={p.status} onChange={(st) => setStatuses(p, st)} /></div> },
+    { key: 'role', label: 'Role', width: 138, wide: 175, xwide: 190, wrap: true, render: p => p.role },
+    { key: 'name', label: 'Name', width: 180, wide: 200, xwide: 220, wrap: true, render: p => (p.tbd ? <span style={{ ...link, fontStyle: 'italic', fontWeight: 600 }}>TBD</span> : <b>{personName(p.staff)}</b>) },
+    { key: 'mode', label: 'Mode', width: 60, wide: 70, xwide: 80, render: p => <ModeIcons toMode={p.inT?.mode} fromMode={p.outT?.mode} /> },
+    { key: 'status', label: 'Status', width: 150, wide: 158, xwide: 168, render: p => <div onClick={e => e.stopPropagation()}><StatusMenu canEdit={canEdit} person={!p.tbd} hasTrips={p.list.length > 0} status={p.status} onChange={(st) => setStatuses(p, st)} /></div> },
     ...(showIn ? [{ key: 'in', label: 'Inbound · Final Arrival', flex: true, min: 150, wrap: true, render: p => <Leg trip={p.inT} /> }] : []),
     ...(showOut ? [{ key: 'out', label: 'Outbound · First Departure', flex: true, min: 150, wrap: true, render: p => <Leg trip={p.outT} /> }] : []),
-    { key: 'room', label: 'Room', width: 56, align: 'center', render: box('needs_room', 'Room') },
-    { key: 'perdiem', label: 'Per Diem', width: 60, align: 'center', render: box('per_diem_eligible', 'Per Diem') },
-    { key: 'rental', label: 'Rental', width: 66, align: 'center', render: box('needs_rental', 'Rental') },
-    { key: 'chev', label: '', width: 34, align: 'center', render: p => (p.tbd ? '' : <span style={{ display: 'inline-flex' }}><Chevron open={!!expanded[p.key]} /></span>) },
+    { key: 'room', label: 'Room', width: 54, wide: 62, xwide: 70, align: 'center', render: box('needs_room', 'Room') },
+    { key: 'perdiem', label: 'Per Diem', width: 60, wide: 68, xwide: 80, align: 'center', render: box('per_diem_eligible', 'Per Diem') },
+    { key: 'rental', label: 'Rental', width: 64, wide: 72, xwide: 80, align: 'center', render: box('needs_rental', 'Rental') },
+    { key: 'chev', label: '', width: 32, wide: 40, xwide: 48, align: 'center', render: p => (p.tbd ? '' : <span style={{ display: 'inline-flex' }}><Chevron open={!!expanded[p.key]} /></span>) },
   ]
 
   // Expanded row: flat label-and-value lines, two columns (Travel To, Travel From), no boxes
-  const textBtn = (danger) => ({ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: FS.small, fontWeight: 600, color: danger ? 'var(--color-danger)' : 'var(--color-info)' })
+  const textBtn = (danger) => ({ ...LINK_BTN, ...(danger ? { color: 'var(--color-danger)' } : {}) })
   const line = (label, value) => (
     <div style={{ display: 'flex', gap: 10, padding: '2px 0', fontSize: FS.body }}>
       <span style={{ ...link, minWidth: 92, flexShrink: 0 }}>{label}</span><span style={{ minWidth: 0 }}>{value}</span>
@@ -282,7 +289,7 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflowY: 'auto', paddingBottom: 12 }}>
       {rework.length > 0 && (
-        <div style={{ border: '1.5px solid #c9a400', background: 'color-mix(in srgb, #FFD60A 14%, transparent)', borderRadius: 8, padding: '12px 16px', marginBottom: 12, flexShrink: 0 }}>
+        <div style={{ border: '1px solid var(--hold-border)', background: 'var(--hold-fill)', borderRadius: 8, padding: CARD_PAD, marginBottom: BLOCK_GAP, flexShrink: 0 }}>
           <div style={{ fontSize: FS.small, fontWeight: 700, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>Needs Action · Removed From Event, Travel Still Booked</div>
           {rework.map((t, i) => (
             <div key={t.id} data-rework-row="" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, padding: '6px 0', borderTop: i ? `1px solid ${LINE}` : 'none' }}>
@@ -301,17 +308,17 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', flexShrink: 0 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: BLOCK_GAP, flexWrap: 'wrap', flexShrink: 0 }}>
         {DIRS.map(d => <Pill key={d.key} selected={dir === d.key} onClick={() => setDir(d.key)}>{d.label}</Pill>)}
         <span style={{ width: 12 }} />
         <Pill selected={!filter} onClick={() => setFilter(null)}>All</Pill>
         {filters.map(f => <Pill key={f.key} tone={STATUS_TONE[f.key]} selected={filter === f.key} onClick={() => setFilter(filter === f.key ? null : f.key)}>{f.label} · {counts[f.key]}</Pill>)}
         <span style={{ flex: 1 }} />
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search Name, Role, Flight, Confirmation" style={{ fontFamily: 'inherit', fontSize: FS.body, border: `1px solid ${LINE}`, borderRadius: 6, padding: '7px 12px', minWidth: 260, background: 'var(--surface-card)', color: 'var(--text-primary)', outline: 'none' }} />
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search Name, Role, Flight, Confirmation" style={{ fontFamily: 'inherit', fontSize: FS.body, border: `1px solid ${LINE}`, borderRadius: 6, padding: '5px 12px', height: 28, boxSizing: 'border-box', minWidth: 260, background: 'var(--surface-card)', color: 'var(--text-primary)', outline: 'none' }} />
       </div>
 
       <TableShell cols={cols}>
-        {groups.length === 0 && <EmptyRow cols={cols}>{persons.length ? 'No travelers match.' : 'No one is assigned to this event yet.'}</EmptyRow>}
+        {groups.length === 0 && <EmptyRow cols={cols}>{persons.length ? <Empty title="No Travelers Match" hint="Change the filter or the search." /> : <Empty title="No One Assigned Yet" hint="Assign people on the staffing grid, or add a traveler." />}</EmptyRow>}
         {groups.map(g => (
           <FragmentWith key={g.dept}>
             <GroupRow cols={cols}>{g.dept}</GroupRow>
@@ -333,7 +340,7 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
           </FragmentWith>
         ))}
       </TableShell>
-      <div style={{ marginTop: 10, color: 'var(--text-muted-legible)', fontSize: FS.small }}>Click any row to open the full schedule and costs. Names and roles come from the staffing grid. Anyone not on the grid can be added by hand.</div>
+      <div style={{ marginTop: 8, color: 'var(--text-muted-legible)', fontSize: FS.small }}>Click any row to open the full schedule and costs. Names and roles come from the staffing grid. Anyone not on the grid can be added by hand.</div>
 
       {modal && (
         <TripModal trip={modal.trip} preset={modal.preset} staffList={staffList} trips={trips.filter(isEntered)} suggest={suggest} mileageRate={mileageRate} saving={saving} onSave={save} onClose={() => setModal(null)} />

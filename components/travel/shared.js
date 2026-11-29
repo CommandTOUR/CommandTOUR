@@ -15,6 +15,13 @@ export const BTN = { fontFamily: 'inherit', fontSize: FS.body, fontWeight: 600, 
 export const BTN_P = { ...BTN, background: 'var(--color-info)', borderColor: 'var(--color-info)', color: 'var(--text-on-info)' }
 export const BTN_S = { ...BTN, padding: '5px 10px', fontSize: FS.small }
 
+export const BTN_XS = { ...BTN_S, padding: '2px 8px' } // inside a row or a group header
+// A text-style action (Edit, Clear, Add Rider)
+export const LINK_BTN = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: FS.small, fontWeight: 600, color: 'var(--color-info)' }
+// Spacing shared by every tab: padding inside a card, and the gap between blocks
+export const CARD_PAD = '10px 12px'
+export const BLOCK_GAP = 12
+
 // Chips (mockup .chip / c-g / c-b / c-a / c-p / c-n / c-r)
 const tone = (c, text = c) => ({ color: text, background: `color-mix(in srgb, ${c} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${c} 38%, transparent)` })
 export const CHIP_TONES = {
@@ -91,4 +98,24 @@ export function InlineMoney({ value, onSave, disabled, ariaLabel, placeholder })
       inputStyle={{ fontSize: FS.body, textAlign: 'right' }}
       onBlur={(e, f) => { if (f !== shown) onSave(f) }} />
   )
+}
+
+// The label above a block, with anything that belongs to it on the right
+export function SectionHead({ title, children }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 28, marginBottom: 8 }}>
+      <div style={SMALL_LABEL}>{title}</div>
+      {children}
+    </div>
+  )
+}
+// A money field inside a summary tile: narrow, so the amount sits next to its "$"
+export const TILE_FIELD = { width: 120, fontSize: FS.body, fontWeight: 400 }
+// A summary number or setting in its own card (Costs and Per Diem)
+export function StatTile({ label, children, style }) {
+  return <div style={{ ...CARD, padding: CARD_PAD, flex: 1, minWidth: 170, ...style }}><div style={SMALL_LABEL}>{label}</div><div style={{ fontSize: FS.hero, fontWeight: 700, marginTop: 4, minHeight: 28 }}>{children}</div></div>
+}
+// Every empty state reads the same: a short Title Case line, then what to do about it
+export function Empty({ title, hint }) {
+  return <span style={{ fontSize: FS.body, color: 'var(--text-muted-legible)' }}><b style={{ fontWeight: 600 }}>{title}</b>{hint ? `. ${hint}` : ''}</span>
 }

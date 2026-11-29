@@ -13,16 +13,16 @@ import { hotelTotals, ROOM_TYPES } from '@/lib/travel/hotelCost'
 import { planDrop, planSelectionDrop, planRoomToGroup, roomHasSpace, isHoldRoom, sheetRows, guestsAdded, searchGuests } from '@/lib/travel/rooming'
 import { useAnchoredMenu } from '@/components/staffing/popup'
 import { Z_MENU } from '@/components/staffing/shared'
-import { TableShell, BodyRow, GroupRow, EmptyRow } from './DataTable'
+import { TableShell, BodyRow, GroupRow, EmptyRow, TotalRow, FullRow } from './DataTable'
 import HotelSettingsModal from './HotelSettingsModal'
 import { downloadRoomingXlsx } from './roomingExport'
 import { Chevron, Caret, DatePick, PickText, PickMenu, Typeahead } from './cells'
-import { FS, LINE, SMALL_LABEL, BTN_S, BTN_P, CARD, Check, InlineInput, fmtDay, personName, money } from './shared'
+import { FS, LINE, SMALL_LABEL, BTN_S, BTN_P, CARD, Check, InlineInput, fmtDay, personName, money, SectionHead, Empty, CARD_PAD, BLOCK_GAP, BTN_XS, LINK_BTN } from './shared'
 
 const muted = { color: 'var(--text-muted-legible)' }
 const searchBox = { fontFamily: 'inherit', fontSize: FS.body, width: '100%', boxSizing: 'border-box', padding: '5px 8px', border: `1px solid ${LINE}`, borderRadius: 6, background: 'var(--surface-card)', color: 'var(--text-primary)', outline: 'none' }
 const NO_GROUP = 'No Cost Group'
-const link = { color: 'var(--color-info)', fontWeight: 600 }
+const link = LINK_BTN
 const DROP_OK = { outline: '2px solid var(--color-info)', outlineOffset: -2, background: 'color-mix(in srgb, var(--color-info) 8%, transparent)' }
 const DROP_HOT = { outline: '2px solid var(--color-info)', outlineOffset: -2, background: 'color-mix(in srgb, var(--color-info) 20%, transparent)' }
 const handle = { cursor: 'grab', color: 'var(--text-muted-legible)', fontSize: FS.body, userSelect: 'none', lineHeight: 1, flexShrink: 0 }
@@ -45,7 +45,7 @@ function AssignMenu({ staffId, groups, rooms, nameOf, onAssign }) {
   const hover = { onMouseEnter: e => { e.currentTarget.style.background = 'var(--glass-tile-hover)' }, onMouseLeave: e => { e.currentTarget.style.background = 'transparent' } }
   return (
     <>
-      <button ref={anchorRef} type="button" onClick={() => setOpen(o => !o)} style={{ ...BTN_S, padding: '2px 8px' }}>Assign To…</button>
+      <button ref={anchorRef} type="button" onClick={() => setOpen(o => !o)} style={BTN_XS}>Assign To…</button>
       {open && style && createPortal(
         <div ref={menuRef} role="menu" style={{ ...style, zIndex: Z_MENU, overflowY: 'auto', background: 'var(--surface-card)', border: `1px solid ${LINE}`, borderRadius: 10, padding: 4, boxShadow: '0 8px 28px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>
           <div style={{ ...SMALL_LABEL, padding: '4px 8px' }}>Start A New Room In</div>
@@ -229,15 +229,15 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
         return <Typeahead autoFocus ariaLabel="Guest Or Hold Label" placeholder="Name Or Hold Label" initial={r.notes || ''} holdLabel="Keep As Hold" search={findGuests} onDone={() => setTypingRoom('')}
           onPick={(id) => performDrop({ staffId: id, fromRoomId: null }, { type: 'room', roomId: r.id })} onHold={(text) => { if (text !== (r.notes || '')) upd(r.id, { notes: text }, 'Hold renamed') }} />
       }
-      return <button type="button" className="plain-text-btn" disabled={!canEdit} title={canEdit ? 'Click To Add A Guest Or Rename The Hold' : undefined} onClick={() => setTypingRoom(r.id)} style={{ cursor: canEdit ? 'text' : 'default', ...(r.notes ? {} : muted) }}>{r.notes || 'Select Guest'}</button>
+      return <button type="button" className="plain-text-btn" disabled={!canEdit} title={canEdit ? 'Click To Add A Guest Or Rename The Hold' : undefined} onClick={() => setTypingRoom(r.id)} style={{ cursor: canEdit ? 'text' : 'default', whiteSpace: 'normal', ...(r.notes ? {} : muted) }}>{r.notes || 'Select Guest'}</button>
     }
     if (slot === 2 && !staffId) {
       if (canEdit && roommateFor === r.id) return <Typeahead autoFocus ariaLabel="Add Roommate" placeholder="Add Roommate…" search={findGuests} onDone={() => setRoommateFor('')} onPick={(id) => performDrop({ staffId: id, fromRoomId: null }, { type: 'room', roomId: r.id })} />
-      return <button type="button" className="plain-text-btn" disabled={!canEdit} onClick={() => setRoommateFor(r.id)} style={{ ...muted, fontStyle: 'italic', fontSize: FS.small, cursor: canEdit ? 'text' : 'default' }}>Drop Roommate Here</button>
+      return <button type="button" className="plain-text-btn" disabled={!canEdit} onClick={() => setRoommateFor(r.id)} style={{ ...muted, fontStyle: 'italic', fontSize: FS.small, whiteSpace: 'normal', cursor: canEdit ? 'text' : 'default' }}>Drop Roommate Here</button>
     }
     return (
       <div draggable={!!(staffId && canEdit)} onDragStart={staffId && canEdit ? startDrag({ staffId, fromRoomId: r.id }) : undefined} onDragEnd={endDrag} style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
-        <PickText ariaLabel={`Guest ${slot}`} disabled={!canEdit} value={staffId || ''} searchable width={230} options={guestOptions(slot)} onPick={(v) => pickGuest(r, slot, v)} title="Click To Change Guest">
+        <PickText ariaLabel={`Guest ${slot}`} disabled={!canEdit} value={staffId || ''} searchable width={230} options={guestOptions(slot)} onPick={(v) => pickGuest(r, slot, v)} title="Click To Change Guest" style={{ whiteSpace: 'normal' }}>
           {nameOf(staffId)}
         </PickText>
       </div>
@@ -256,17 +256,18 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
   }
 
   const cols = [
-    { key: 'n', label: '#', width: 32, render: x => (canEdit ? <span draggable onDragStart={startDrag({ roomId: x.room.id })} onDragEnd={endDrag} title="Drag This Room To Another Cost Group" style={{ ...handle, fontSize: FS.body }}>{x.index}</span> : x.index) },
-    { key: 'g1', label: 'Guest 1', flex: true, min: 102, render: x => guestCell(x.room, 1) },
-    { key: 'g2', label: 'Guest 2', flex: true, min: 102, render: x => guestCell(x.room, 2) },
-    { key: 'type', label: 'Type', width: 56, render: x => <PickText ariaLabel="Room Type" disabled={!canEdit} width={150} value={ROOM_TYPES.includes(x.room.room_type) ? x.room.room_type : '1 Bed'} options={ROOM_TYPES.map(t => ({ value: t, label: t }))} onPick={v => { if (v !== x.room.room_type) upd(x.room.id, { room_type: v }, 'Room type changed') }} /> },
-    { key: 'in', label: 'Check In', width: 80, wrap: true, render: x => dateCell(x, 'in') },
-    { key: 'out', label: 'Check Out', width: 80, wrap: true, render: x => dateCell(x, 'out') },
+    { key: 'n', label: '#', width: 28, wide: 32, render: x => (canEdit ? <span draggable onDragStart={startDrag({ roomId: x.room.id })} onDragEnd={endDrag} title="Drag This Room To Another Cost Group" style={{ ...handle, fontSize: FS.body }}>{x.index}</span> : x.index) },
+    { key: 'g1', label: 'Guest 1', width: 104, wide: 165, xwide: 220, wrap: true, render: x => guestCell(x.room, 1) },
+    { key: 'g2', label: 'Guest 2', width: 104, wide: 165, xwide: 220, wrap: true, render: x => guestCell(x.room, 2) },
+    { key: 'type', label: 'Type', width: 52, wide: 56, render: x => <PickText ariaLabel="Room Type" disabled={!canEdit} width={150} value={ROOM_TYPES.includes(x.room.room_type) ? x.room.room_type : '1 Bed'} options={ROOM_TYPES.map(t => ({ value: t, label: t }))} onPick={v => { if (v !== x.room.room_type) upd(x.room.id, { room_type: v }, 'Room type changed') }} /> },
+    { key: 'in', label: 'Check In', width: 86, wide: 90, xwide: 96, wrap: true, render: x => dateCell(x, 'in') },
+    { key: 'out', label: 'Check Out', width: 86, wide: 90, xwide: 96, wrap: true, render: x => dateCell(x, 'out') },
     { key: 'nights', label: 'Nights', width: 58, align: 'center', render: x => x.info.nights },
-    { key: 'early', label: 'Early Check-In', width: 76, align: 'center', render: x => <Check checked={!!x.room.early_check_in} disabled={!canEdit} label="Early Check-In" onChange={() => upd(x.room.id, { early_check_in: !x.room.early_check_in })} /> },
-    { key: 'conf', label: 'Conf #', width: 86, render: x => <InlineInput ariaLabel="Confirmation" disabled={!canEdit} value={x.room.confirmation_number} onSave={v => upd(x.room.id, { confirmation_number: v })} /> },
-    { key: 'parking', label: 'Parking', width: 68, render: x => <PickText ariaLabel="Parking" disabled={!canEdit} width={150} value={x.room.parking || ''} options={[{ value: '', label: 'None' }, { value: 'self', label: 'Self' }, { value: 'valet', label: 'Valet' }]} onPick={v => { if (v !== (x.room.parking || '')) upd(x.room.id, { parking: v || null }, 'Parking changed') }} /> },
-    { key: 'more', label: '', width: 32, align: 'center', render: x => (canEdit ? <RoomMenu room={x.room} groups={allGroups} onDelete={() => removeRoom(x.room)} onMove={(g) => guard(() => runRoomOps(sb(), eventId, planRoomToGroup(x.room, g).ops), 'Room moved to another cost group')} /> : null) },
+    { key: 'early', label: 'Early Check-In', width: 72, wide: 76, align: 'center', render: x => <Check checked={!!x.room.early_check_in} disabled={!canEdit} label="Early Check-In" onChange={() => upd(x.room.id, { early_check_in: !x.room.early_check_in })} /> },
+    { key: 'conf', label: 'Conf #', width: 92, wide: 100, xwide: 110, render: x => <InlineInput ariaLabel="Confirmation" disabled={!canEdit} value={x.room.confirmation_number} onSave={v => upd(x.room.id, { confirmation_number: v })} /> },
+    { key: 'parking', label: 'Parking', width: 64, wide: 68, render: x => <PickText ariaLabel="Parking" disabled={!canEdit} width={150} value={x.room.parking || ''} options={[{ value: '', label: 'None' }, { value: 'self', label: 'Self' }, { value: 'valet', label: 'Valet' }]} onPick={v => { if (v !== (x.room.parking || '')) upd(x.room.id, { parking: v || null }, 'Parking changed') }} /> },
+    { key: 'more', label: '', width: 28, wide: 32, align: 'center', render: x => (canEdit ? <RoomMenu room={x.room} groups={allGroups} onDelete={() => removeRoom(x.room)} onMove={(g) => guard(() => runRoomOps(sb(), eventId, planRoomToGroup(x.room, g).ops), 'Room moved to another cost group')} /> : null) },
+    { key: 'fill', label: '', flex: true, min: 0, render: () => null }, // takes any leftover width, so the data columns stay together
   ]
 
   const groups = totals.subtotals.map(s => ({ ...s, name: s.group || NO_GROUP, list: totals.rows.filter(r => (r.room.cost_group || '') === s.group) })).filter(g => g.list.length || g.group)
@@ -301,15 +302,16 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
     const show = drag && !drag.roomId ? true : g.list.length === 0
     if (!show) return null
     return (
-      <tr key={`drop-${g.group || 'none'}`} {...dropProps(t, `drop-${g.group}`)} style={dropStyle(t, `drop-${g.group}`)}>
-        <td colSpan={cols.length} style={{ padding: '7px 10px', fontSize: FS.small, ...muted, borderBottom: `1px solid ${LINE}`, textAlign: 'center', fontStyle: 'italic' }}>Drop Here To Start A Room</td>
-      </tr>
+      <FullRow key={`drop-${g.group || 'none'}`} cols={cols} rowProps={dropProps(t, `drop-${g.group}`)} rowStyle={dropStyle(t, `drop-${g.group}`)}>
+        <div style={{ textAlign: 'center', fontStyle: 'italic', fontSize: FS.small, ...muted }}>Drop Here To Start A Room</div>
+      </FullRow>
     )
   }
 
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingBottom: 12 }}>
-      <div style={{ ...CARD, padding: '8px 12px', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <div style={{ ...CARD, padding: CARD_PAD, marginBottom: BLOCK_GAP, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         {hasHotel ? (
           <>
             <div style={{ minWidth: 0, marginRight: 6 }}>
@@ -322,52 +324,50 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
             {chip('Cutoff Date', hotel.cutoff_date ? fmtDay(hotel.cutoff_date) : '—')}
             {chip('Rooming List Sent', hotel.rooming_list_sent_on ? fmtDay(hotel.rooming_list_sent_on) : 'Not Sent')}
           </>
-        ) : (canEdit ? <button type="button" onClick={() => setSettingsOpen(true)} style={BTN_P}>Add Hotel Details</button> : <span style={{ fontSize: FS.body, ...muted }}>No hotel details yet.</span>)}
-        <span style={{ flex: 1 }} />
+        ) : (canEdit ? <button type="button" onClick={() => setSettingsOpen(true)} style={BTN_P}>Add Hotel Details</button> : <Empty title="No Hotel Details Yet" />)}
+        </div>
         {canEdit && hasHotel && <button type="button" onClick={() => setSettingsOpen(true)} style={BTN_S}>Hotel Settings</button>}
       </div>
 
       <div className="travel-hotel-layout">
         <div style={{ minWidth: 0 }}>
-          <div style={{ ...SMALL_LABEL, margin: '0 0 8px' }}>Rooming List · {rooms.length} {rooms.length === 1 ? 'Room' : 'Rooms'} · {totals.roomNights} Room Nights</div>
+          <SectionHead title={`Rooming List · ${rooms.length} ${rooms.length === 1 ? 'Room' : 'Rooms'} · ${totals.roomNights} Room Nights`} />
           <TableShell cols={cols} compact>
-            {groups.length === 0 && <EmptyRow cols={cols}>No cost groups yet. Add groups in Settings, Travel.</EmptyRow>}
+            {groups.length === 0 && <EmptyRow cols={cols}><Empty title="No Cost Groups Yet" hint="Add groups in Settings, Travel." /></EmptyRow>}
             {groups.map(g => {
               const t = { type: 'group', group: g.group }
               const open = !collapsed.has(g.group || '')
               return (
                 <Frag key={g.group || 'none'}>
                   <GroupRow cols={cols} onClick={() => toggleGroup(g.group || '')} rowProps={dropProps(t, `head-${g.group}`)} rowStyle={dropStyle(t, `head-${g.group}`)}
-                    right={<>{g.count} {g.count === 1 ? 'Room' : 'Rooms'} · {g.nights} Nights · {money(g.subtotal)}{canEdit && g.group ? <button type="button" disabled={busy} onClick={(e) => { e.stopPropagation(); guard(() => addRoom(sb(), eventId, { cost_group: g.group, notes: `Hold - ${g.group}` }), 'Hold row added') }} style={{ ...BTN_S, marginLeft: 10, padding: '1px 8px' }}>+ Hold</button> : null}</>}>
+                    right={<>{g.count} {g.count === 1 ? 'Room' : 'Rooms'} · {g.nights} Nights · {money(g.subtotal)}{canEdit && g.group ? <button type="button" disabled={busy} onClick={(e) => { e.stopPropagation(); guard(() => addRoom(sb(), eventId, { cost_group: g.group, notes: `Hold - ${g.group}` }), 'Hold row added') }} style={{ ...BTN_XS, marginLeft: 10 }}>+ Hold</button> : null}</>}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Chevron open={open} />{g.name}</span>
                   </GroupRow>
                   {open && g.list.map(info => <BodyRow key={info.room.id} cols={cols} row={{ room: info.room, info, index: ++counter }} hover={false} rowProps={dropProps({ type: 'room', roomId: info.room.id }, `room-${info.room.id}`)} rowStyle={dropStyle({ type: 'room', roomId: info.room.id }, `room-${info.room.id}`)} />)}
                   {open && dropRow(g)}
                   {open && canEdit && (
-                    <tr data-quick-add="">
-                      <td colSpan={cols.length} style={{ padding: '5px 8px', borderBottom: `1px solid ${LINE}` }}>
-                        <div style={{ maxWidth: 320, paddingLeft: 22 }}>
-                          <Typeahead ariaLabel={`Add Guest To ${g.name}`} placeholder="Add Guest…" search={findGuests} onPick={(id) => performDrop({ staffId: id, fromRoomId: null }, t)} onHold={(text) => addHold(g.group, text)} />
-                        </div>
-                      </td>
-                    </tr>
+                    <FullRow cols={cols} rowProps={{ 'data-quick-add': '' }}>
+                      <div style={{ maxWidth: 320, paddingLeft: 22 }}>
+                        <Typeahead ariaLabel={`Add Guest To ${g.name}`} placeholder="Add Guest…" search={findGuests} onPick={(id) => performDrop({ staffId: id, fromRoomId: null }, t)} onHold={(text) => addHold(g.group, text)} />
+                      </div>
+                    </FullRow>
                   )}
                 </Frag>
               )
             })}
-            {rooms.length > 0 && <tr><td colSpan={cols.length} style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, fontSize: FS.body, borderBottom: `1px solid ${LINE}` }}>Hotel Total · {totals.roomNights} Room Nights · {money(totals.total)}</td></tr>}
+            {rooms.length > 0 && <TotalRow cols={cols}>Hotel Total · {totals.roomNights} Room Nights · {money(totals.total)}</TotalRow>}
           </TableShell>
           <div style={{ marginTop: 8, fontSize: FS.small, ...muted }}>Check In and Check Out fill from the earliest arrival and latest departure of the guests and can be edited. Budget Total uses the room-type rates in Hotel Settings plus tax, the other fee and parking per night. Rooms in the Pay On Own group are not counted.</div>
         </div>
 
         <aside className="travel-hotel-side" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-          <div {...dropProps({ type: 'unassign' }, 'sidebar')} style={{ ...CARD, padding: '10px 12px', ...dropStyle({ type: 'unassign' }, 'sidebar') }}>
-            <div style={{ ...SMALL_LABEL, marginBottom: 6 }}>Needs A Room · {needsRoom.length}</div>
+          <div {...dropProps({ type: 'unassign' }, 'sidebar')} style={{ ...CARD, padding: CARD_PAD, ...dropStyle({ type: 'unassign' }, 'sidebar') }}>
+            <div style={{ ...SMALL_LABEL, marginBottom: 8 }}>Needs A Room · {needsRoom.length}</div>
             {canEdit && needsRoom.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: FS.small }}>
-                  <button type="button" className="plain-text-btn" onClick={() => setSelected(new Set(needsRoom))} style={link}>Select All</button>
-                  <button type="button" className="plain-text-btn" disabled={!selectedIds.length} onClick={clearSelection} style={{ ...link, opacity: selectedIds.length ? 1 : 0.5 }}>Clear</button>
+                  <button type="button" onClick={() => setSelected(new Set(needsRoom))} style={link}>Select All</button>
+                  <button type="button" disabled={!selectedIds.length} onClick={clearSelection} style={{ ...link, opacity: selectedIds.length ? 1 : 0.5 }}>Clear</button>
                   <span style={{ marginLeft: 'auto', ...muted }}>{selectedIds.length} Selected</span>
                 </div>
                 {selectedIds.length >= 2 && (
@@ -384,17 +384,17 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
                 )}
               </div>
             )}
-            {needsRoom.length === 0 && <div style={{ fontSize: FS.body, ...muted, marginBottom: 8 }}>{drag?.fromRoomId ? 'Drop Here To Unassign' : 'Everyone who needs a room has one. Check Room on the Travelers tab to add people.'}</div>}
+            {needsRoom.length === 0 && <div style={{ marginBottom: 8 }}>{drag?.fromRoomId ? <Empty title="Drop Here To Unassign" /> : <Empty title="Everyone Has A Room" hint="Check Room on the Travelers tab to add people." />}</div>}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {needsRoom.map(id => {
                 const on = selected.has(id)
                 const dragging = !!drag && !drag.fromRoomId && (drag.staffId === id || !!drag.staffIds?.includes(id))
                 return (
                   <div key={id} draggable={canEdit} onDragStart={(e) => startDrag(tileDrag(id))(e)} onDragEnd={endDrag}
-                    style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px solid ${on ? 'var(--color-info)' : 'var(--text-primary)'}`, borderRadius: 6, padding: '4px 8px', background: on ? 'color-mix(in srgb, var(--color-info) 10%, transparent)' : 'var(--surface-card)', cursor: canEdit ? 'grab' : 'default', opacity: dragging ? 0.4 : 1, userSelect: 'none' }}>
+                    style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, border: `1px solid ${on ? 'var(--color-info)' : 'var(--text-primary)'}`, borderRadius: 6, padding: '4px 8px', background: on ? 'color-mix(in srgb, var(--color-info) 10%, transparent)' : 'var(--surface-card)', cursor: canEdit ? 'grab' : 'default', opacity: dragging ? 0.4 : 1, userSelect: 'none' }}>
                     {canEdit && <Check checked={on} label={`Select ${nameOf(id)}`} onChange={(e) => tick(id, e)} />}
                     <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--color-success)', flexShrink: 0 }} />
-                    <span title={nameOf(id)} style={{ flex: 1, fontSize: FS.body, fontWeight: 500, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf(id)}</span>
+                    <span style={{ flex: '1 1 110px', fontSize: FS.body, fontWeight: 500, minWidth: 0, lineHeight: 1.3 }}>{nameOf(id)}</span>
                     {canEdit && <AssignMenu staffId={id} groups={allGroups} rooms={rooms} nameOf={nameOf} onAssign={(t) => performDrop({ staffId: id, fromRoomId: null }, t)} />}
                   </div>
                 )
@@ -411,7 +411,7 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
             )}
           </div>
 
-          <div style={{ ...CARD, padding: '10px 12px' }}>
+          <div style={{ ...CARD, padding: CARD_PAD }}>
             <div style={{ ...SMALL_LABEL, marginBottom: 8 }}>Totals</div>
             {[['Rooms', sheet.totals.rooms], ['Room Nights', sheet.totals.roomNights], ['First Check-In', sheet.totals.firstCheckIn ? fmtDay(sheet.totals.firstCheckIn) : '—'], ['Last Check-Out', sheet.totals.lastCheckOut ? fmtDay(sheet.totals.lastCheckOut) : '—']].map(([k, v]) => (
               <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0', fontSize: FS.body }}><span style={muted}>{k}</span><b>{v}</b></div>

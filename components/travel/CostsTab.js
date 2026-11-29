@@ -8,22 +8,18 @@ import { getSupabase } from '@/lib/supabase'
 import { hotelTotals } from '@/lib/travel/hotelCost'
 import { computePerDiem } from '@/lib/travel/perDiem'
 import { buildCostSummary, variance, AIRFARE_CATEGORIES, OTHER_TRAVEL_CATEGORIES, GROUND_CATEGORIES } from '@/lib/travel/costs'
-import { COST_CATEGORIES, isLive, updateTripCost } from '@/lib/travel/trips'
+import { COST_CATEGORIES, updateTripCost } from '@/lib/travel/trips'
 import { updateRentalCar } from '@/lib/travel/ground'
 import { saveBudget } from '@/lib/travel/budget'
-import { TableShell, BodyRow, ExpandRow, EmptyRow } from './DataTable'
+import { TableShell, BodyRow, ExpandRow, EmptyRow, TotalRow } from './DataTable'
 import { Chevron } from './cells'
-import { FS, LINE, SMALL_LABEL, CARD, BTN_S, InlineInput, InlineMoney, personName, money } from './shared'
+import { FS, InlineInput, InlineMoney, personName, money, SectionHead, Empty, StatTile, BLOCK_GAP, LINK_BTN, TILE_FIELD } from './shared'
 
 const muted = { color: 'var(--text-muted-legible)' }
 const catLabel = (v) => COST_CATEGORIES.find(c => c.value === v)?.label || v
 const signed = (v) => (v === null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${money(Math.abs(v))}`)
 const varColor = (v) => (v === null || v === 0 ? 'var(--text-primary)' : v > 0 ? 'var(--color-danger)' : 'var(--color-success)') // actual above budget = worse
-const textBtn = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: FS.small, fontWeight: 600, color: 'var(--color-info)' }
-
-function Tile({ label, children }) {
-  return <div style={{ ...CARD, padding: '10px 14px', flex: 1, minWidth: 180 }}><div style={SMALL_LABEL}>{label}</div><div style={{ fontSize: FS.hero, fontWeight: 700, marginTop: 4 }}>{children}</div></div>
-}
+const textBtn = LINK_BTN
 
 // Actual against Budget: fills to the budget, turns red past it; empty when there is no actual yet
 function Meter({ budget, actual }) {
@@ -122,29 +118,30 @@ export default function CostsTab({ eventId, event, data, canEdit, reload, openTa
 
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingBottom: 12 }}>
-      <div style={{ display: 'flex', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
-        <Tile label="Budget Total">{money(summary.estimatedTotal)}</Tile>
-        <Tile label="Actual Total (Where Entered)">{summary.actualTotal === null ? <span style={muted}>—</span> : money(summary.actualTotal)}</Tile>
-        <Tile label="Approved Budget"><div style={{ fontSize: FS.body, fontWeight: 400 }}><InlineMoney ariaLabel="Approved Budget" disabled={!canEdit} value={budget?.travel_budget} placeholder="0.00" onSave={saveBudgetValue} /></div></Tile>
-        <Tile label="Over Or Under Approved Budget">{over === null ? <span style={muted}>Set An Approved Budget</span> : <span style={{ color: over > 0 ? 'var(--color-danger)' : 'var(--color-success)' }}>{over > 0 ? `Over ${money(over)}` : over < 0 ? `Under ${money(Math.abs(over))}` : 'On Budget'}</span>}</Tile>
+      <div style={{ display: 'flex', gap: BLOCK_GAP, marginBottom: BLOCK_GAP, flexWrap: 'wrap' }}>
+        <StatTile label="Budget Total">{money(summary.estimatedTotal)}</StatTile>
+        <StatTile label="Actual Total (Where Entered)">{summary.actualTotal === null ? <span style={muted}>—</span> : money(summary.actualTotal)}</StatTile>
+        <StatTile label="Approved Budget"><div style={TILE_FIELD}><InlineMoney ariaLabel="Approved Budget" disabled={!canEdit} value={budget?.travel_budget} placeholder="0.00" onSave={saveBudgetValue} /></div></StatTile>
+        <StatTile label="Over Or Under Approved Budget">{over === null ? <span style={{ ...muted, fontSize: FS.body, fontWeight: 600 }}>Set An Approved Budget</span> : <span style={{ color: over > 0 ? 'var(--color-danger)' : 'var(--color-success)' }}>{over > 0 ? `Over ${money(over)}` : over < 0 ? `Under ${money(Math.abs(over))}` : 'On Budget'}</span>}</StatTile>
       </div>
 
+      <SectionHead title="Breakdown" />
       <TableShell cols={cols}>
         {flat.map(x => <BodyRow key={`${x.kind}-${x.key}`} cols={cols} row={x} hover={false} rowStyle={x.kind === 'cat' ? { background: 'var(--surface-raised, rgba(0,0,0,0.03))' } : {}} />)}
-        <tr><td colSpan={cols.length} style={{ padding: '9px 10px', textAlign: 'right', fontWeight: 700, fontSize: FS.body, borderBottom: `1px solid ${LINE}` }}>Total · Budget {money(summary.estimatedTotal)} · Actual {summary.actualTotal === null ? '—' : money(summary.actualTotal)}</td></tr>
+        <TotalRow cols={cols}>Total · Budget {money(summary.estimatedTotal)} · Actual {summary.actualTotal === null ? '—' : money(summary.actualTotal)}</TotalRow>
       </TableShell>
-      <div style={{ margin: '6px 0 16px', fontSize: FS.small, ...muted }}>Open a category to see and edit its lines. Actual counts only the lines that have an actual amount; Hotel and Per Diem are budget amounts until receipts are tracked. Cancelled trips are left out.</div>
+      <div style={{ margin: `8px 0 ${BLOCK_GAP}px`, fontSize: FS.small, ...muted }}>Open a category to see and edit its lines. Actual counts only the lines that have an actual amount; Hotel and Per Diem are budget amounts until receipts are tracked. Cancelled trips are left out.</div>
 
-      <div style={{ ...SMALL_LABEL, margin: '4px 0 8px' }}>By Traveler · Trip Costs</div>
+      <SectionHead title="By Traveler · Trip Costs" />
       <TableShell cols={travelerCols}>
-        {summary.perTraveler.length === 0 && <EmptyRow cols={travelerCols}>No trip costs entered yet. Add cost lines when you add or edit a trip.</EmptyRow>}
+        {summary.perTraveler.length === 0 && <EmptyRow cols={travelerCols}><Empty title="No Trip Costs Yet" hint="Add cost lines when you add or edit a trip." /></EmptyRow>}
         {summary.perTraveler.map(r => (
           <Frag key={r.staff_id}>
             <BodyRow cols={travelerCols} row={r} onClick={() => setOpenTraveler(o => ({ ...o, [r.staff_id]: !o[r.staff_id] }))} />
             {openTraveler[r.staff_id] && (
               <ExpandRow cols={travelerCols}>
-                <div style={{ padding: '8px 16px' }}>
-                  {r.lines.length === 0 && <span style={muted}>No cost lines.</span>}
+                <div style={{ padding: '12px 16px' }}>
+                  {r.lines.length === 0 && <Empty title="No Cost Lines" />}
                   {r.lines.map((c, i) => (
                     <div key={c.id || i} style={{ display: 'grid', gridTemplateColumns: '16% 14% 1fr 14% 14%', gap: 10, padding: '2px 0', fontSize: FS.body }}>
                       <span>{catLabel(c.category)}</span><span style={muted}>{c.direction === 'in' ? 'Travel To' : 'Travel From'}</span><span style={muted}>{c.note || (c.category === 'mileage' && c.miles ? `${c.miles} Miles` : '')}</span>

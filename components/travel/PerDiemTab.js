@@ -9,8 +9,8 @@ import { computePerDiem, daysBetween, MEALS } from '@/lib/travel/perDiem'
 import { getOrCreateRates, saveRate, setMealProvided } from '@/lib/travel/perDiemData'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { formatTime } from '@/lib/travel/time'
-import { TableShell, BodyRow, EmptyRow } from './DataTable'
-import { FS, LINE, SMALL_LABEL, CARD, Chip, Check, InlineMoney, fmtDay, personName, money } from './shared'
+import { TableShell, BodyRow, EmptyRow, TotalRow } from './DataTable'
+import { FS, LINE, SMALL_LABEL, CARD, Check, InlineMoney, fmtDay, personName, money, SectionHead, Empty, StatTile, CARD_PAD, BLOCK_GAP, TILE_FIELD } from './shared'
 
 const muted = { color: 'var(--text-muted-legible)' }
 const MEAL_LABEL = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' }
@@ -79,27 +79,20 @@ export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
 
   return (
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingBottom: 12 }}>
-      <div style={{ display: 'flex', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: BLOCK_GAP, marginBottom: 8, flexWrap: 'wrap' }}>
         {MEALS.map(m => (
-          <div key={m} style={{ ...CARD, padding: '8px 12px', minWidth: 180 }}>
-            <div style={SMALL_LABEL}>{MEAL_LABEL[m]} · {formatTime(mealTimes[m])}</div>
-            <div style={{ marginTop: 4 }}><InlineMoney ariaLabel={`${MEAL_LABEL[m]} Rate`} disabled={!canEdit || !rates || busy} value={effRates[`${m}_rate`]} onSave={v => guard(() => saveRate(getSupabase(), eventId, `${m}_rate`, v))} /></div>
-          </div>
+          <StatTile key={m} label={`${MEAL_LABEL[m]} · ${formatTime(mealTimes[m])}`}>
+            <div style={TILE_FIELD}><InlineMoney ariaLabel={`${MEAL_LABEL[m]} Rate`} disabled={!canEdit || !rates || busy} value={effRates[`${m}_rate`]} onSave={v => guard(() => saveRate(getSupabase(), eventId, `${m}_rate`, v))} /></div>
+          </StatTile>
         ))}
-        <div style={{ ...CARD, padding: '8px 12px' }}>
-          <div style={SMALL_LABEL}>Full Day</div>
-          <div style={{ fontSize: FS.title, fontWeight: 700, marginTop: 6 }}>{money(MEALS.reduce((a, m) => a + (Number(effRates[`${m}_rate`]) || 0), 0))}</div>
-        </div>
-        <div style={{ ...CARD, padding: '8px 12px', marginLeft: 'auto' }}>
-          <div style={SMALL_LABEL}>Total Owed · {eligible.length} {eligible.length === 1 ? 'Traveler' : 'Travelers'}</div>
-          <div style={{ fontSize: FS.title, fontWeight: 700, marginTop: 6 }}>{money(result.total)}</div>
-        </div>
+        <StatTile label="Full Day">{money(MEALS.reduce((a, m) => a + (Number(effRates[`${m}_rate`]) || 0), 0))}</StatTile>
+        <StatTile label={`Total Owed · ${eligible.length} ${eligible.length === 1 ? 'Traveler' : 'Travelers'}`}>{money(result.total)}</StatTile>
       </div>
-      <div style={{ fontSize: FS.small, ...muted, marginBottom: 12 }}>Rates start from the company defaults and can be changed for this event. Meal times come from Settings, Travel.</div>
+      <div style={{ fontSize: FS.small, ...muted, marginBottom: BLOCK_GAP }}>Rates start from the company defaults and can be changed for this event. Meal times come from Settings, Travel.</div>
 
-      <div style={{ ...CARD, padding: '10px 12px', marginBottom: 12 }}>
+      <div style={{ ...CARD, padding: CARD_PAD, marginBottom: BLOCK_GAP }}>
         <div style={{ ...SMALL_LABEL, marginBottom: 8 }}>Meals Provided By The Venue</div>
-        {eventDays.length === 0 ? <span style={muted}>Add load-in and load-out dates to the event to mark meals the venue provides.</span> : (
+        {eventDays.length === 0 ? <Empty title="No Event Dates Yet" hint="Add load-in and load-out dates to the event to mark meals the venue provides." /> : (
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {eventDays.map(d => (
               <div key={d} style={{ border: `1px solid ${LINE}`, borderRadius: 6, padding: '6px 10px', minWidth: 118 }}>
@@ -116,12 +109,13 @@ export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
         )}
       </div>
 
+      <SectionHead title="Per Diem By Traveler" />
       <TableShell cols={cols}>
-        {result.rows.length === 0 && <EmptyRow cols={cols}>No one is per diem eligible yet. Check Per Diem for a traveler on the Travelers tab.</EmptyRow>}
+        {result.rows.length === 0 && <EmptyRow cols={cols}><Empty title="No Eligible Travelers Yet" hint="Check Per Diem for a traveler on the Travelers tab." /></EmptyRow>}
         {result.rows.map(r => <BodyRow key={r.staff_id} cols={cols} row={r} hover={false} />)}
-        {result.rows.length > 0 && <tr><td colSpan={cols.length} style={{ padding: '10px', textAlign: 'right', fontWeight: 700, borderBottom: `1px solid ${LINE}` }}>Per Diem Total · {money(result.total)}</td></tr>}
+        {result.rows.length > 0 && <TotalRow cols={cols}>Per Diem Total · {money(result.total)}</TotalRow>}
       </TableShell>
-      <div style={{ marginTop: 10, fontSize: FS.small, ...muted }}>A meal is owed when travel starts before the meal time and ends after it, unless the venue provides it. Travel Start and End come from the trips; without trips, the event dates are used.</div>
+      <div style={{ marginTop: 8, fontSize: FS.small, ...muted }}>A meal is owed when travel starts before the meal time and ends after it, unless the venue provides it. Travel Start and End come from the trips; without trips, the event dates are used.</div>
     </div>
   )
 }
