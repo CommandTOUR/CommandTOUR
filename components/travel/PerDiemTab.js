@@ -56,10 +56,10 @@ export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
   const byStaff = (id) => travelers.find(t => t.staff_id === id)
 
   const cols = [
-    { key: 'name', label: 'Name', width: 20, wrap: true, render: r => (<div style={{ lineHeight: 1.3 }}><b>{nameOf(r.staff_id)}</b><div style={{ fontSize: FS.small, ...muted }}>{roleOf(r.staff_id)}</div>{r.estimated && <div style={{ fontSize: FS.header, fontStyle: 'italic', ...muted }}>Estimated From Event Dates</div>}</div>) },
-    { key: 'start', label: 'Travel Start', width: 14, render: r => stamp(r.start) },
-    { key: 'end', label: 'Travel End', width: 14, render: r => stamp(r.end) },
-    { key: 'strip', label: 'Day-By-Day', width: 34, wrap: true, render: r => (
+    { key: 'name', label: 'Name', width: 220, wrap: true, render: r => (<div style={{ lineHeight: 1.3 }}><b>{nameOf(r.staff_id)}</b><div style={{ fontSize: FS.small, ...muted }}>{roleOf(r.staff_id)}</div>{r.estimated && <div style={{ fontSize: FS.header, fontStyle: 'italic', ...muted }}>Estimated From Event Dates</div>}</div>) },
+    { key: 'start', label: 'Travel Start', width: 165, render: r => stamp(r.start) },
+    { key: 'end', label: 'Travel End', width: 165, render: r => stamp(r.end) },
+    { key: 'strip', label: 'Day-By-Day', flex: true, min: 300, wrap: true, render: r => (
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {r.days.map(d => (
           <div key={d.date} title={`${fmtDay(d.date)}: ${money(d.total)}`} style={{ textAlign: 'center', minWidth: 42 }}>
@@ -73,8 +73,8 @@ export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
           </div>
         ))}
       </div>) },
-    { key: 'extra', label: 'Extra Day', width: 8, align: 'center', render: r => <Check checked={!!byStaff(r.staff_id)?.extra_day} disabled={!canEdit} label={`Extra Day For ${nameOf(r.staff_id)}`} onChange={() => guard(() => setTravelerFlag(getSupabase(), eventId, r.staff_id, 'extra_day', !byStaff(r.staff_id)?.extra_day))} /> },
-    { key: 'total', label: 'Total Owed', width: 10, align: 'right', render: r => <b>{money(r.total)}</b> },
+    { key: 'extra', label: 'Extra Day', width: 72, align: 'center', render: r => <Check checked={!!byStaff(r.staff_id)?.extra_day} disabled={!canEdit} label={`Extra Day For ${nameOf(r.staff_id)}`} onChange={() => guard(() => setTravelerFlag(getSupabase(), eventId, r.staff_id, 'extra_day', !byStaff(r.staff_id)?.extra_day))} /> },
+    { key: 'total', label: 'Total Owed', width: 100, align: 'right', render: r => <b>{money(r.total)}</b> },
   ]
 
   return (
@@ -116,7 +116,7 @@ export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
         )}
       </div>
 
-      <TableShell cols={cols} minWidth={1000}>
+      <TableShell cols={cols}>
         {result.rows.length === 0 && <EmptyRow cols={cols}>No one is per diem eligible yet. Check Per Diem for a traveler on the Travelers tab.</EmptyRow>}
         {result.rows.map(r => <BodyRow key={r.staff_id} cols={cols} row={r} hover={false} />)}
         {result.rows.length > 0 && <tr><td colSpan={cols.length} style={{ padding: '10px', textAlign: 'right', fontWeight: 700, borderBottom: `1px solid ${LINE}` }}>Per Diem Total · {money(result.total)}</td></tr>}

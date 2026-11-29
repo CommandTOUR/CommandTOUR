@@ -55,12 +55,12 @@ export default function GroundTab({ eventId, data, canEdit, reload }) {
     .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99'))
 
   const tripCols = (direction) => [
-    { key: 'time', label: direction === 'in' ? 'Arrives' : 'Leaves', width: 9, render: r => (r.time ? formatTime(r.time) : <span style={muted}>{r.trip.mode === 'books_own' ? 'Not Tracked' : r.trip.segments.length ? 'TBD' : r.trip.mode === 'driving' || r.trip.mode === 'carpool' ? 'Driving' : 'TBD'}</span>) },
-    { key: 'name', label: 'Name', width: 14, wrap: true, render: r => <b>{personName(r.trip.staff)}</b> },
-    { key: 'flight', label: 'Flight', width: 10, wrap: true, render: r => { const s = direction === 'in' ? r.trip.segments[r.trip.segments.length - 1] : r.trip.segments[0]; return [s?.airline, s?.flight_number].filter(Boolean).join(' ') || '—' } },
-    { key: 'airport', label: 'Airport', width: 8, render: r => tripAirport(r.trip) || '—' },
-    { key: 'method', label: direction === 'in' ? 'Getting To The Hotel' : 'Getting To The Airport', width: 15, render: r => <MethodMenu value={r.leg?.method} disabled={!canEdit || busy} onPick={(m) => saveLeg(r.trip.staff_id, direction, { method: m })} /> },
-    { key: 'pickup', label: 'Pickup Details', width: 22, wrap: true, render: r => !r.leg ? '—' : (
+    { key: 'time', label: direction === 'in' ? 'Arrives' : 'Leaves', width: 90, render: r => (r.time ? formatTime(r.time) : <span style={muted}>{r.trip.mode === 'books_own' ? 'Not Tracked' : r.trip.segments.length ? 'TBD' : r.trip.mode === 'driving' || r.trip.mode === 'carpool' ? 'Driving' : 'TBD'}</span>) },
+    { key: 'name', label: 'Name', width: 180, wrap: true, render: r => <b>{personName(r.trip.staff)}</b> },
+    { key: 'flight', label: 'Flight', width: 120, wrap: true, render: r => { const s = direction === 'in' ? r.trip.segments[r.trip.segments.length - 1] : r.trip.segments[0]; return [s?.airline, s?.flight_number].filter(Boolean).join(' ') || '—' } },
+    { key: 'airport', label: 'Airport', width: 80, render: r => tripAirport(r.trip) || '—' },
+    { key: 'method', label: direction === 'in' ? 'Getting To The Hotel' : 'Getting To The Airport', width: 170, render: r => <MethodMenu value={r.leg?.method} disabled={!canEdit || busy} onPick={(m) => saveLeg(r.trip.staff_id, direction, { method: m })} /> },
+    { key: 'pickup', label: 'Pickup Details', flex: true, min: 140, wrap: true, render: r => !r.leg ? '—' : (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         {r.leg.method === 'rental_car' && (
           <PickText ariaLabel="Rental Car" disabled={!canEdit} value={r.leg.rental_car_id || ''} width={230} placeholder="Select Rental Car"
@@ -70,8 +70,8 @@ export default function GroundTab({ eventId, data, canEdit, reload }) {
         <InlineInput ariaLabel="Pickup Location" disabled={!canEdit} value={r.leg.pickup_location} placeholder="Pickup Location" onSave={v => saveLeg(r.trip.staff_id, direction, { pickup_location: v })} />
         <InlineInput ariaLabel="Pickup Time" disabled={!canEdit} value={r.leg.pickup_time ? formatTime(r.leg.pickup_time) : ''} placeholder="Pickup Time" onSave={v => { const t = parseTime(v); if (!t.ok) { quickToast('Check the time: use a format like 2:30 PM or 1430.'); return } saveLeg(r.trip.staff_id, direction, { pickup_time: t.value }) }} />
       </div>) },
-    { key: 'contact', label: 'Contact', width: 11, render: r => (r.leg ? <InlineInput ariaLabel="Contact" disabled={!canEdit} value={r.leg.contact} onSave={v => saveLeg(r.trip.staff_id, direction, { contact: v })} /> : '—') },
-    { key: 'notes', label: 'Notes', width: 11, render: r => (r.leg ? <InlineInput ariaLabel="Notes" disabled={!canEdit} value={r.leg.notes} onSave={v => saveLeg(r.trip.staff_id, direction, { notes: v })} /> : '—') },
+    { key: 'contact', label: 'Contact', width: 130, render: r => (r.leg ? <InlineInput ariaLabel="Contact" disabled={!canEdit} value={r.leg.contact} onSave={v => saveLeg(r.trip.staff_id, direction, { contact: v })} /> : '—') },
+    { key: 'notes', label: 'Notes', flex: true, min: 120, render: r => (r.leg ? <InlineInput ariaLabel="Notes" disabled={!canEdit} value={r.leg.notes} onSave={v => saveLeg(r.trip.staff_id, direction, { notes: v })} /> : '—') },
   ]
 
   const section = (direction, title) => {
@@ -111,19 +111,19 @@ export default function GroundTab({ eventId, data, canEdit, reload }) {
     )
   }
   const rentalCols = [
-    { key: 'vendor', label: 'Vendor', width: 10, render: c => <InlineInput ariaLabel="Vendor" disabled={!canEdit} value={c.vendor} onSave={v => upd(c.id, { vendor: v })} /> },
-    { key: 'class', label: 'Class', width: 10, render: c => <InlineInput ariaLabel="Car Class" disabled={!canEdit} value={c.car_class} onSave={v => upd(c.id, { car_class: v })} /> },
-    { key: 'driver', label: 'Driver', width: 14, render: c => driverOptions(c) },
-    { key: 'riders', label: 'Riders', width: 12, wrap: true, render: c => (ridersOf(c).join(', ') || <span style={muted}>—</span>) },
-    { key: 'dates', label: 'Pickup / Return', width: 23, wrap: true, render: c => (
+    { key: 'vendor', label: 'Vendor', width: 100, render: c => <InlineInput ariaLabel="Vendor" disabled={!canEdit} value={c.vendor} onSave={v => upd(c.id, { vendor: v })} /> },
+    { key: 'class', label: 'Class', width: 110, render: c => <InlineInput ariaLabel="Car Class" disabled={!canEdit} value={c.car_class} onSave={v => upd(c.id, { car_class: v })} /> },
+    { key: 'driver', label: 'Driver', width: 160, render: c => driverOptions(c) },
+    { key: 'riders', label: 'Riders', flex: true, min: 110, wrap: true, render: c => (ridersOf(c).join(', ') || <span style={muted}>—</span>) },
+    { key: 'dates', label: 'Pickup / Return', flex: true, min: 230, wrap: true, render: c => (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><span style={{ ...muted, fontSize: FS.small, minWidth: 48 }}>Pickup</span><span style={{ minWidth: 92, flexShrink: 0 }}><DatePick ariaLabel="Pickup Date" disabled={!canEdit} value={c.pickup_date} onPick={v => upd(c.id, { pickup_date: v })} /></span><InlineInput ariaLabel="Pickup Location" disabled={!canEdit} value={c.pickup_location} placeholder="Location" onSave={v => upd(c.id, { pickup_location: v })} /></div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><span style={{ ...muted, fontSize: FS.small, minWidth: 48 }}>Return</span><span style={{ minWidth: 92, flexShrink: 0 }}><DatePick ariaLabel="Return Date" disabled={!canEdit} value={c.return_date} onPick={v => upd(c.id, { return_date: v })} /></span><InlineInput ariaLabel="Return Location" disabled={!canEdit} value={c.return_location} placeholder="Location" onSave={v => upd(c.id, { return_location: v })} /></div>
       </div>) },
-    { key: 'confirmation', label: 'Confirmation', width: 10, render: c => <InlineInput ariaLabel="Confirmation" disabled={!canEdit} value={c.confirmation_number} onSave={v => upd(c.id, { confirmation_number: v })} /> },
-    { key: 'estimated', label: 'Budget', width: 9, align: 'right', render: c => <InlineMoney ariaLabel="Budget" disabled={!canEdit} value={c.estimated_cost} onSave={v => upd(c.id, { estimated_cost: v })} /> },
-    { key: 'actual', label: 'Actual', width: 9, align: 'right', render: c => <InlineMoney ariaLabel="Actual" disabled={!canEdit} value={c.actual_cost} onSave={v => upd(c.id, { actual_cost: v })} /> },
-    { key: 'remove', label: '', width: 3, align: 'center', render: c => (canEdit ? <span role="button" aria-label="Remove Rental Car" title="Remove Rental Car" onClick={() => { if (confirm('Remove this rental car? Anyone linked to it goes back to Needs Plan.')) guard(() => deleteRentalCar(getSupabase(), c.id)) }} style={{ cursor: 'pointer', color: 'var(--color-danger)' }}>×</span> : null) },
+    { key: 'confirmation', label: 'Confirmation', width: 110, render: c => <InlineInput ariaLabel="Confirmation" disabled={!canEdit} value={c.confirmation_number} onSave={v => upd(c.id, { confirmation_number: v })} /> },
+    { key: 'estimated', label: 'Budget', width: 86, align: 'right', render: c => <InlineMoney ariaLabel="Budget" disabled={!canEdit} value={c.estimated_cost} onSave={v => upd(c.id, { estimated_cost: v })} /> },
+    { key: 'actual', label: 'Actual', width: 86, align: 'right', render: c => <InlineMoney ariaLabel="Actual" disabled={!canEdit} value={c.actual_cost} onSave={v => upd(c.id, { actual_cost: v })} /> },
+    { key: 'remove', label: '', width: 34, align: 'center', render: c => (canEdit ? <span role="button" aria-label="Remove Rental Car" title="Remove Rental Car" onClick={() => { if (confirm('Remove this rental car? Anyone linked to it goes back to Needs Plan.')) guard(() => deleteRentalCar(getSupabase(), c.id)) }} style={{ cursor: 'pointer', color: 'var(--color-danger)' }}>×</span> : null) },
   ]
 
   return (

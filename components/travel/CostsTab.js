@@ -75,7 +75,7 @@ export default function CostsTab({ eventId, event, data, canEdit, reload, openTa
   const indent = (n) => ({ paddingLeft: n * 18, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 })
 
   const cols = [
-    { key: 'label', label: 'Category', width: 44, wrap: true, render: x => {
+    { key: 'label', label: 'Category', flex: true, min: 320, wrap: true, render: x => {
       if (x.kind === 'cat') return <button type="button" onClick={() => toggle(x.key)} style={{ ...textBtn, color: 'var(--text-primary)', fontSize: FS.body, display: 'flex', gap: 8, alignItems: 'center' }}><Chevron open={!!open[x.key]} /><b>{x.label}</b></button>
       if (x.kind === 'cost') return <div style={indent(2)}><span style={{ ...muted, whiteSpace: 'nowrap' }}>{nameOf(x.line.trip.staff_id, x.line.trip.staff)} · {catLabel(x.line.category)}</span><InlineInput ariaLabel="Note" disabled={!canEdit} value={x.line.note} placeholder="Note" onSave={v => save(() => updateTripCost(getSupabase(), x.line.id, { note: v }))} /></div>
       if (x.kind === 'rental') return <div style={indent(2)}><span style={{ whiteSpace: 'nowrap' }}>Rental Car · {x.car.vendor || 'No Vendor'}</span><span style={muted}>{x.car.staff_id ? nameOf(x.car.staff_id) : 'No Driver'}</span></div>
@@ -84,7 +84,7 @@ export default function CostsTab({ eventId, event, data, canEdit, reload, openTa
       if (x.kind === 'pd') return <div style={indent(2)}><span>{nameOf(x.row.staff_id)}</span><span style={muted}>· {roleOf(x.row.staff_id)}</span>{canEdit && <button type="button" onClick={() => openTab?.('perdiem')} style={textBtn}>Edit In Per Diem</button>}</div>
       return null
     } },
-    { key: 'budget', label: 'Budget', width: 14, align: 'right', render: x => {
+    { key: 'budget', label: 'Budget', width: 120, align: 'right', render: x => {
       if (x.kind === 'cat') return <b>{money(x.est)}</b>
       if (x.kind === 'cost') return <InlineMoney ariaLabel="Budget" disabled={!canEdit} value={x.line.estimated} onSave={v => save(() => updateTripCost(getSupabase(), x.line.id, { estimated: v }))} />
       if (x.kind === 'rental') return <InlineMoney ariaLabel="Budget" disabled={!canEdit} value={x.car.estimated_cost} onSave={v => save(() => updateRentalCar(getSupabase(), x.car.id, { estimated_cost: v }))} />
@@ -93,31 +93,31 @@ export default function CostsTab({ eventId, event, data, canEdit, reload, openTa
       if (x.kind === 'pd') return money(x.row.total)
       return null
     } },
-    { key: 'actual', label: 'Actual', width: 14, align: 'right', render: x => {
+    { key: 'actual', label: 'Actual', width: 120, align: 'right', render: x => {
       if (x.kind === 'cat') return x.act === null ? <span style={muted}>—</span> : <b>{money(x.act)}</b>
       if (x.kind === 'cost') return <InlineMoney ariaLabel="Actual" disabled={!canEdit} value={x.line.actual} onSave={v => save(() => updateTripCost(getSupabase(), x.line.id, { actual: v }))} />
       if (x.kind === 'rental') return <InlineMoney ariaLabel="Actual" disabled={!canEdit} value={x.car.actual_cost} onSave={v => save(() => updateRentalCar(getSupabase(), x.car.id, { actual_cost: v }))} />
       return <span style={muted}>—</span>
     } },
-    { key: 'var', label: '+ / −', width: 12, align: 'right', render: x => {
+    { key: 'var', label: '+ / −', width: 110, align: 'right', render: x => {
       let v = null
       if (x.kind === 'cat') v = variance(x.est, x.act)
       else if (x.kind === 'cost') v = variance(x.line.estimated, x.line.actual)
       else if (x.kind === 'rental') v = variance(x.car.estimated_cost, x.car.actual_cost)
       return <span style={{ color: varColor(v) }}>{signed(v)}</span>
     } },
-    { key: 'meter', label: 'Actual vs Budget', width: 16, render: x => (x.kind === 'cat' ? <Meter budget={x.est} actual={x.act} /> : null) },
+    { key: 'meter', label: 'Actual vs Budget', width: 160, render: x => (x.kind === 'cat' ? <Meter budget={x.est} actual={x.act} /> : null) },
   ]
 
   const over = summary.overUnder
   const saveBudgetValue = (v) => save(() => saveBudget(getSupabase(), eventId, v))
 
   const travelerCols = [
-    { key: 'name', label: 'Traveler', width: 30, render: r => <b>{nameOf(r.staff_id, r.staff)}</b> },
-    { key: 'role', label: 'Role', width: 22, render: r => roleOf(r.staff_id) },
-    { key: 'budget', label: 'Budget', width: 16, align: 'right', render: r => money(r.estimated) },
-    { key: 'actual', label: 'Actual', width: 16, align: 'right', render: r => (r.actual === null ? <span style={muted}>—</span> : money(r.actual)) },
-    { key: 'chev', label: '', width: 16, align: 'right', render: r => <span style={{ display: 'inline-flex' }}><Chevron open={!!openTraveler[r.staff_id]} /></span> },
+    { key: 'name', label: 'Traveler', width: 220, wrap: true, render: r => <b>{nameOf(r.staff_id, r.staff)}</b> },
+    { key: 'role', label: 'Role', flex: true, min: 200, render: r => roleOf(r.staff_id) },
+    { key: 'budget', label: 'Budget', width: 120, align: 'right', render: r => money(r.estimated) },
+    { key: 'actual', label: 'Actual', width: 120, align: 'right', render: r => (r.actual === null ? <span style={muted}>—</span> : money(r.actual)) },
+    { key: 'chev', label: '', width: 48, align: 'right', render: r => <span style={{ display: 'inline-flex' }}><Chevron open={!!openTraveler[r.staff_id]} /></span> },
   ]
 
   return (
@@ -129,14 +129,14 @@ export default function CostsTab({ eventId, event, data, canEdit, reload, openTa
         <Tile label="Over Or Under Approved Budget">{over === null ? <span style={muted}>Set An Approved Budget</span> : <span style={{ color: over > 0 ? 'var(--color-danger)' : 'var(--color-success)' }}>{over > 0 ? `Over ${money(over)}` : over < 0 ? `Under ${money(Math.abs(over))}` : 'On Budget'}</span>}</Tile>
       </div>
 
-      <TableShell cols={cols} minWidth={860}>
+      <TableShell cols={cols}>
         {flat.map(x => <BodyRow key={`${x.kind}-${x.key}`} cols={cols} row={x} hover={false} rowStyle={x.kind === 'cat' ? { background: 'var(--surface-raised, rgba(0,0,0,0.03))' } : {}} />)}
         <tr><td colSpan={cols.length} style={{ padding: '9px 10px', textAlign: 'right', fontWeight: 700, fontSize: FS.body, borderBottom: `1px solid ${LINE}` }}>Total · Budget {money(summary.estimatedTotal)} · Actual {summary.actualTotal === null ? '—' : money(summary.actualTotal)}</td></tr>
       </TableShell>
       <div style={{ margin: '6px 0 16px', fontSize: FS.small, ...muted }}>Open a category to see and edit its lines. Actual counts only the lines that have an actual amount; Hotel and Per Diem are budget amounts until receipts are tracked. Cancelled trips are left out.</div>
 
       <div style={{ ...SMALL_LABEL, margin: '4px 0 8px' }}>By Traveler · Trip Costs</div>
-      <TableShell cols={travelerCols} minWidth={700}>
+      <TableShell cols={travelerCols}>
         {summary.perTraveler.length === 0 && <EmptyRow cols={travelerCols}>No trip costs entered yet. Add cost lines when you add or edit a trip.</EmptyRow>}
         {summary.perTraveler.map(r => (
           <Frag key={r.staff_id}>

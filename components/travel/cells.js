@@ -91,9 +91,9 @@ export function PickText({ value, options, onPick, disabled, placeholder = '—'
 
 // ── typeahead ───────────────────────────────────────────────────────────
 // A plain-text search that opens results below it. search(text) -> [{ id, name, onEvent, roomed }]. Enter or a click picks.
-// With onHold, text that matches nobody offers "Add Hold: <text>".
-export function Typeahead({ search, onPick, onHold, placeholder, ariaLabel, autoFocus, onDone, style }) {
-  const [q, setQ] = useState('')
+// With onHold, text that matches nobody offers "<holdLabel>: <text>". initial starts the box with that text, selected so typing replaces it.
+export function Typeahead({ search, onPick, onHold, holdLabel = 'Add Hold', initial = '', placeholder, ariaLabel, autoFocus, onDone, style }) {
+  const [q, setQ] = useState(initial)
   const [focus, setFocus] = useState(false)
   const [at, setAt] = useState(0)
   const ref = useRef(null)
@@ -101,7 +101,7 @@ export function Typeahead({ search, onPick, onHold, placeholder, ariaLabel, auto
   const results = text ? search(text) : []
   const choices = [
     ...results.map(r => ({ key: r.id, label: r.name, hint: r.roomed ? 'Already In A Room' : r.onEvent ? '' : 'Not On Event', disabled: r.roomed, run: () => onPick(r.id) })),
-    ...(onHold && text && results.length === 0 ? [{ key: '__hold__', label: `Add Hold: ${text}`, run: () => onHold(text) }] : []),
+    ...(onHold && text && results.length === 0 ? [{ key: '__hold__', label: `${holdLabel}: ${text}`, run: () => onHold(text) }] : []),
   ]
   const firstOk = choices.findIndex(c => !c.disabled)
   const active = choices[at] && !choices[at].disabled ? at : firstOk
@@ -112,12 +112,12 @@ export function Typeahead({ search, onPick, onHold, placeholder, ariaLabel, auto
   return (
     <>
       <input ref={ref} className="plain-cell" role="combobox" aria-expanded={open} aria-label={ariaLabel || placeholder} autoFocus={autoFocus} value={q} placeholder={placeholder} style={style}
-        onChange={e => { setQ(e.target.value); setAt(0) }} onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); onDone?.() }}
+        onChange={e => { setQ(e.target.value); setAt(0) }} onFocus={e => { setFocus(true); if (initial) e.currentTarget.select() }} onBlur={() => { setFocus(false); onDone?.() }}
         onKeyDown={e => {
           if (e.key === 'Enter') { e.preventDefault(); choose(choices[active]) }
           else if (e.key === 'ArrowDown') { e.preventDefault(); step(1) }
           else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1) }
-          else if (e.key === 'Escape') { setQ(''); e.currentTarget.blur() }
+          else if (e.key === 'Escape') { setQ(''); e.currentTarget.blur() } // cancel: nothing is saved
         }} />
       {open && menu && createPortal(
         <div role="listbox" style={{ ...menu, zIndex: Z_MENU, overflowY: 'auto', background: 'var(--surface-card)', border: `1px solid ${LINE}`, borderRadius: 10, padding: 4, boxShadow: '0 8px 28px rgba(0,0,0,0.35)', boxSizing: 'border-box' }}>

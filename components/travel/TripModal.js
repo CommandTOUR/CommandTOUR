@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { getSupabase } from '@/lib/supabase'
-import { TRIP_MODES, TRIP_TYPES, TRIP_STATUS_MENU, COST_CATEGORIES, hasFlightFields, segmentModeFor } from '@/lib/travel/trips'
+import { TRIP_MODES, TRIP_TYPES, TRIP_STATUS_MENU, COST_CATEGORIES, showsSegments, showsConfirmation, segmentModeFor, modeLabel } from '@/lib/travel/trips'
 import { mileageAmount } from '@/lib/travel/costs'
 import MoneyInput, { formatMoneyInput } from '@/components/MoneyInput'
 import { loadTravelerPrefs } from '@/lib/travel/prefs'
@@ -17,7 +17,7 @@ const fromTrip = (t) => (t.segments || []).map(s => ({
   mode: s.mode, airline: s.airline || '', flight_number: s.flight_number || '', from_airport: s.from_airport || '', to_airport: s.to_airport || '',
   depart_date: s.depart_date || '', depart_time: (s.depart_time || '').slice(0, 5), arrive_date: s.arrive_date || '', arrive_time: (s.arrive_time || '').slice(0, 5),
 }))
-const segmentHasData = (s, flight) => ['depart_date', 'depart_time', 'arrive_date', 'arrive_time', ...(flight ? ['airline', 'flight_number', 'from_airport', 'to_airport'] : [])].some(k => String(s[k] || '').trim() !== '')
+const segmentHasData = (s) => ['depart_date', 'depart_time', 'arrive_date', 'arrive_time', 'airline', 'flight_number', 'from_airport', 'to_airport'].some(k => String(s[k] || '').trim() !== '')
 
 const Fld = ({ label, children, flex = 1, basis }) => (
   <div style={{ flex: basis ? `0 0 ${basis}` : flex, minWidth: 0 }}>
@@ -65,7 +65,9 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
   const [badTimes, setBadTimes] = useState(0)
   const [error, setError] = useState('')
   const filledByPrefs = useRef({ home: '', airline: '' }) // what we pre-filled, so a change of traveler can replace it but never a typed value
-  const flight = hasFlightFields(mode)
+  const legs = showsSegments(mode) // Flying and Rail
+  const confirmable = showsConfirmation(mode) // everything but Driving and Carpool
+  const [dropSegments, setDropSegments] = useState(false) // agreed to remove the segments by switching to a mode without them
   const uid = useRef(`m${Math.random().toString(36).slice(2, 8)}`).current
   const person = staffList.find(s => s.id === staffId)
 
@@ -85,7 +87,7 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
   // Pre-fill (new trips only; never over something typed): the first segment's From (To trips) or the last segment's To (From trips)
   // is the home airport, and each blank Airline is the preferred airline.
   useEffect(() => {
-    if (editing || !flight) return
+    if (editing || !legs) return
     const prev = filledByPrefs.current
     setSegments(list => list.map((s, i) => {
       const next = { ...s }
@@ -99,16 +101,28 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
       return next
     }))
     filledByPrefs.current = { home: prefs.homeAirport || '', airline: prefs.preferredAirline || '' }
-  }, [prefs, direction, segments.length, flight, editing])
+  }, [prefs, direction, segments.length, legs, editing])
 
   const duplicate = useMemo(() => !editing && staffId && trips.some(t => t.staff_id === staffId && t.direction === direction), [editing, staffId, direction, trips])
 
   const changeMode = (m) => {
+    const leaving = showsSegments(mode) && !showsSegments(m)
+    // a new trip's segments are not saved anywhere yet; an existing trip's are, so ask before they are removed
+    if (leaving && segments.some(segmentHasData) && !confirm(`This trip has segments. Switching to ${modeLabel(m)} removes them when you save. Continue?`)) return
+    if (leaving) { setDropSegments(true); setBadTimes(0) }
+    if (showsSegments(m)) { setDropSegments(false); setSegments(prev => prev.map(s0 => ({ ...s0, mode: segmentModeFor(m) }))) }
     setMode(m)
-    setSegments(prev => {
-      const segMode = segmentModeFor(m)
-      const next = prev.map(s => ({ ...s, mode: segMode }))
-      return hasFlightFields(m) ? next : [{ ...blankSegment(m), depart_date: next[0]?.depart_date || '', depart_time: next[0]?.depart_time || '', arrive_date: next[0]?.arrive_date || '', arrive_time: next[0]?.arrive_time || '' }]
+  }
+  // Miles for a drive is the trip's mileage cost line (the amount fills from the company rate)
+  const mileageAt = costs.findIndex(c => c.category === 'mileage')
+  const setMiles = (text) => {
+    const miles = text.replace(/[^0-9.]/g, '')
+    setCosts(prev => {
+      const i = prev.findIndex(c => c.category === 'mileage')
+      const estimated = miles ? formatMoneyInput(mileageAmount(miles, mileageRate)) : ''
+      if (i === -1) return miles ? [...prev, { category: 'mileage', miles, estimated, actual: '', note: '' }] : prev
+      if (!miles && !prev[i].actual && !prev[i].note) return prev.filter((_, j) => j !== i)
+      return prev.map((c, j) => (j === i ? { ...c, miles, estimated: miles ? estimated : c.estimated } : c))
     })
   }
   const setCost = (i, patch) => setCosts(prev => prev.map((c, j) => (j === i ? { ...c, ...patch } : c)))
@@ -119,9 +133,11 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
     if (!staffId) { setError('Choose a staff member.'); return }
     if (duplicate) { setError('This person already has a trip in this direction. Edit that trip instead.'); return }
     if (badTimes > 0) { setError('Check the times: use a format like 2:30 PM or 1430.'); return }
-    const kept = segments.filter(s => segmentHasData(s, flight)).map(s => (flight ? s : { mode: s.mode, depart_date: s.depart_date, depart_time: s.depart_time, arrive_date: s.arrive_date, arrive_time: s.arrive_time }))
-    if (status === 'hold' && kept.length === 0 && !confirmation.trim()) { setError('Enter a segment, a confirmation, or set a status to save this trip.'); return }
+    // null leaves saved segments alone (a mode without segments must not delete them unless that was agreed to)
+    const kept = legs ? segments.filter(segmentHasData) : (dropSegments || !editing ? [] : null)
     const keptCosts = costs.filter(c => String(c.estimated).trim() || String(c.actual).trim() || String(c.note).trim())
+    const hasDetail = (kept ? kept.length > 0 : !!trip?.segments?.length) || (confirmable && confirmation.trim()) || notes.trim() || keptCosts.length > 0 || mode !== 'flying'
+    if (status === 'hold' && !hasDetail) { setError('Enter a segment, a confirmation or notes, or set a status to save this trip.'); return }
     onSave({ tripId: trip?.id || null, staffId, direction, costs: keptCosts, fields: { mode, trip_type: tripType || null, status, confirmation: confirmation.trim() || null, notes: notes.trim() || null }, segments: kept })
   }
 
@@ -165,34 +181,34 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
             </div>
           )}
 
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-              <div style={SMALL_LABEL}>{flight ? `Segments · ${segments.length}` : 'Dates'}</div>
-              {flight && <button type="button" onClick={() => setSegments(prev => [...prev, blankSegment(mode, prefs.preferredAirline)])} style={BTN_S}>+ Add Segment</button>}
-            </div>
-            <datalist id={`${uid}-airlines`}>{airlineOpts.map(a => <option key={a} value={a} />)}</datalist>
-            <datalist id={`${uid}-airports`}>{airportOpts.map(a => <option key={a} value={a} />)}</datalist>
-            {segments.map((s, i) => (
-              <div key={i} style={{ border: `1px solid ${LINE}`, borderRadius: 6, background: 'var(--surface-card)', padding: '10px 12px', marginBottom: 8, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {flight && (
-                  <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
-                    <Fld label={mode === 'flying' ? 'Airline' : 'Carrier'}><input style={INPUT} list={`${uid}-airlines`} value={s.airline} onChange={e => setSeg(i, 'airline', e.target.value)} /></Fld>
-                    <Fld label="Flight Number" basis="150px"><input style={INPUT} value={s.flight_number} onChange={e => setSeg(i, 'flight_number', e.target.value)} /></Fld>
-                    <Fld label="From" basis="110px"><input style={{ ...INPUT, textTransform: 'uppercase' }} list={`${uid}-airports`} maxLength={4} value={s.from_airport} onChange={e => setSeg(i, 'from_airport', e.target.value.toUpperCase())} placeholder="ABC" /></Fld>
-                    <Fld label="To" basis="110px"><input style={{ ...INPUT, textTransform: 'uppercase' }} list={`${uid}-airports`} maxLength={4} value={s.to_airport} onChange={e => setSeg(i, 'to_airport', e.target.value.toUpperCase())} placeholder="XYZ" /></Fld>
-                    {segments.length > 1 && <button type="button" tabIndex={-1} onClick={() => setSegments(prev => prev.filter((_, j) => j !== i))} style={{ ...BTN_S, color: 'var(--color-danger)', borderColor: 'var(--color-danger)' }}>Remove</button>}
-                  </div>
-                )}
-                <div style={{ display: 'flex', gap: 10 }}>
-                  <Fld label="Depart Date"><input type="date" style={INPUT} value={s.depart_date} onChange={e => setSeg(i, 'depart_date', e.target.value)} /></Fld>
-                  <Fld label="Depart Time"><TimeField value={s.depart_time} onChange={v => setSeg(i, 'depart_time', v)} onInvalid={trackBad} /></Fld>
-                  <Fld label="Arrive Date"><input type="date" style={INPUT} value={s.arrive_date} onChange={e => setSeg(i, 'arrive_date', e.target.value)} /></Fld>
-                  <Fld label="Arrive Time"><TimeField value={s.arrive_time} onChange={v => setSeg(i, 'arrive_time', v)} onInvalid={trackBad} /></Fld>
-                </div>
+          {legs && (
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                <div style={SMALL_LABEL}>Segments · {segments.length}</div>
+                <button type="button" onClick={() => setSegments(prev => [...prev, blankSegment(mode, prefs.preferredAirline)])} style={BTN_S}>+ Add Segment</button>
               </div>
-            ))}
-            <div style={{ fontSize: FS.small, color: 'var(--text-muted-legible)' }}>Times are local to each airport, as printed on the itinerary.</div>
-          </div>
+              <datalist id={`${uid}-airlines`}>{airlineOpts.map(a => <option key={a} value={a} />)}</datalist>
+              <datalist id={`${uid}-airports`}>{airportOpts.map(a => <option key={a} value={a} />)}</datalist>
+              {segments.map((s, i) => (
+                <div key={i} style={{ border: `1px solid ${LINE}`, borderRadius: 6, background: 'var(--surface-card)', padding: '10px 12px', marginBottom: 8, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
+                      <Fld label={mode === 'flying' ? 'Airline' : 'Carrier'}><input style={INPUT} list={`${uid}-airlines`} value={s.airline} onChange={e => setSeg(i, 'airline', e.target.value)} /></Fld>
+                      <Fld label="Flight Number" basis="150px"><input style={INPUT} value={s.flight_number} onChange={e => setSeg(i, 'flight_number', e.target.value)} /></Fld>
+                      <Fld label="From" basis="110px"><input style={{ ...INPUT, textTransform: 'uppercase' }} list={`${uid}-airports`} maxLength={4} value={s.from_airport} onChange={e => setSeg(i, 'from_airport', e.target.value.toUpperCase())} placeholder="ABC" /></Fld>
+                      <Fld label="To" basis="110px"><input style={{ ...INPUT, textTransform: 'uppercase' }} list={`${uid}-airports`} maxLength={4} value={s.to_airport} onChange={e => setSeg(i, 'to_airport', e.target.value.toUpperCase())} placeholder="XYZ" /></Fld>
+                      {segments.length > 1 && <button type="button" tabIndex={-1} onClick={() => setSegments(prev => prev.filter((_, j) => j !== i))} style={{ ...BTN_S, color: 'var(--color-danger)', borderColor: 'var(--color-danger)' }}>Remove</button>}
+                    </div>
+                  <div style={{ display: 'flex', gap: 10 }}>
+                    <Fld label="Depart Date"><input type="date" style={INPUT} value={s.depart_date} onChange={e => setSeg(i, 'depart_date', e.target.value)} /></Fld>
+                    <Fld label="Depart Time"><TimeField value={s.depart_time} onChange={v => setSeg(i, 'depart_time', v)} onInvalid={trackBad} /></Fld>
+                    <Fld label="Arrive Date"><input type="date" style={INPUT} value={s.arrive_date} onChange={e => setSeg(i, 'arrive_date', e.target.value)} /></Fld>
+                    <Fld label="Arrive Time"><TimeField value={s.arrive_time} onChange={v => setSeg(i, 'arrive_time', v)} onInvalid={trackBad} /></Fld>
+                  </div>
+                </div>
+              ))}
+              <div style={{ fontSize: FS.small, color: 'var(--text-muted-legible)' }}>Times are local to each airport, as printed on the itinerary.</div>
+            </div>
+          )}
 
           <div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
@@ -213,7 +229,9 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
           </div>
 
           <div style={{ display: 'flex', gap: 12 }}>
-            <Fld label="Confirmation" basis="260px"><input style={INPUT} value={confirmation} onChange={e => setConfirmation(e.target.value)} /></Fld>
+            {confirmable
+              ? <Fld label="Confirmation" basis="260px"><input style={INPUT} value={confirmation} onChange={e => setConfirmation(e.target.value)} /></Fld>
+              : <Fld label="Miles" basis="160px"><input style={INPUT} inputMode="decimal" value={mileageAt === -1 ? '' : costs[mileageAt].miles} onChange={e => setMiles(e.target.value)} placeholder="0" /></Fld>}
             <Fld label="Notes"><input style={INPUT} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Ground Transport: …" onKeyDown={e => { if (e.key === 'Enter') submit() }} /></Fld>
           </div>
 

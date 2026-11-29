@@ -1,7 +1,9 @@
 'use client'
 
 // One column definition drives the header AND every body row of a table, so their left edges always match.
-//   cols: [{ key, label, width (percent), align: 'left' | 'center' | 'right', render(row) }]
+//   cols: [{ key, label, width, align: 'left' | 'center' | 'right', render(row) }]         a fixed column: width in pixels, sized to its content
+//         [{ key, label, flex: true, min, render(row) }]                                    a text-heavy column: shares whatever width is left
+// Only flex columns grow on wide screens, so related short columns stay close together. min is the narrowest a flex column may get.
 import { LINE, SMALL_LABEL, CARD, FS } from './shared'
 
 const CELL_PAD = 'var(--cell-pad, 8px 8px)'
@@ -9,12 +11,14 @@ export const thStyle = (col) => ({ ...SMALL_LABEL, textAlign: col.align || 'left
 export const tdStyle = (col) => ({ textAlign: col.align || 'left', padding: CELL_PAD, borderBottom: `1px solid ${LINE}`, verticalAlign: 'middle', fontSize: FS.body, color: 'var(--text-primary)', boxSizing: 'border-box', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: col.wrap ? 'normal' : 'nowrap' })
 
 // A card tile with its own scroll container; the header row stays locked while the body scrolls (same pattern as the staffing grid).
-// Short tables shrink to fit. minWidth is only for tables that cannot be narrower.
-export function TableShell({ cols, minWidth = 0, children, tableRef, maxHeight = 'calc(100vh - 260px)', compact = false }) {
+// Short tables shrink to fit.
+export const tableMinWidth = (cols) => cols.reduce((sum, c) => sum + (c.flex ? c.min : c.width), 0)
+
+export function TableShell({ cols, children, tableRef, maxHeight = 'calc(100vh - 260px)', compact = false }) {
   return (
     <div data-table-card="" style={{ ...CARD, overflow: 'auto', flexShrink: 0, maxHeight, ...(compact ? { '--cell-pad': '8px 5px' } : {}) }}>
-      <table ref={tableRef} style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%', tableLayout: 'fixed', minWidth: minWidth || undefined }}>
-        <colgroup>{cols.map(c => <col key={c.key} style={{ width: `${c.width}%` }} />)}</colgroup>
+      <table ref={tableRef} style={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%', tableLayout: 'fixed', minWidth: tableMinWidth(cols) }}>
+        <colgroup>{cols.map(c => <col key={c.key} data-col={c.key} data-flex={c.flex ? '' : undefined} style={c.flex ? undefined : { width: c.width }} />)}</colgroup>
         <thead><tr>{cols.map(c => <th key={c.key} data-col={c.key} style={thStyle(c)}>{c.label}</th>)}</tr></thead>
         <tbody>{children}</tbody>
       </table>

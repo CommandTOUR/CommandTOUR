@@ -10,7 +10,7 @@ import { getSupabase } from '@/lib/supabase'
 import { saveHotel, addRoom, updateRoom, deleteRoom, runRoomOps } from '@/lib/travel/hotelData'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { hotelTotals, ROOM_TYPES } from '@/lib/travel/hotelCost'
-import { planDrop, planSelectionDrop, planRoomToGroup, roomHasSpace, sheetRows, guestsAdded, searchGuests } from '@/lib/travel/rooming'
+import { planDrop, planSelectionDrop, planRoomToGroup, roomHasSpace, isHoldRoom, sheetRows, guestsAdded, searchGuests } from '@/lib/travel/rooming'
 import { useAnchoredMenu } from '@/components/staffing/popup'
 import { Z_MENU } from '@/components/staffing/shared'
 import { TableShell, BodyRow, GroupRow, EmptyRow } from './DataTable'
@@ -79,7 +79,7 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
   const [busy, setBusy] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => new Set())
-  const [holdMode, setHoldMode] = useState(() => new Set())
+  const [typingRoom, setTypingRoom] = useState('') // hold (or empty) room whose Guest 1 is being typed into
   const [drag, setDrag] = useState(null) // { staffId, fromRoomId, roomId } while something is being dragged
   const [hover, setHover] = useState('')
   const [search, setSearch] = useState('')
@@ -154,7 +154,7 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
   const validTarget = (t) => {
     if (!drag) return false
     if (drag.roomId) return t.type === 'group' // a whole room only changes cost group
-    if (drag.staffIds) return t.type === 'group'
+    if (drag.staffIds) return t.type === 'group' || (t.type === 'room' && rooms.some(r => r.id === t.roomId && isHoldRoom(r)))
     if (t.type === 'group') return true
     if (t.type === 'unassign') return !!drag.fromRoomId
     const room = rooms.find(r => r.id === t.roomId)
@@ -209,28 +209,27 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
   const guestOptions = (slot) => {
     const ids = new Set(people.map(p => p.staff_id))
     return [
-      ...(slot === 2 ? [{ value: '__none__', label: 'No Roommate' }] : [{ value: '__hold__', label: 'Hold (Type A Label)' }]),
+      ...(slot === 2 ? [{ value: '__none__', label: 'No Roommate' }] : []),
       { group: 'On This Event', items: people.map(p => ({ value: p.staff_id, label: personName(p.staff) })) },
       { group: 'Someone Not On This Event', items: staffList.filter(x => !ids.has(x.id)).map(x => ({ value: x.id, label: personName(x) })) },
     ]
   }
   const pickGuest = (r, slot, v) => {
     const key = `staff_id_${slot}`
-    if (v === '__hold__') { setHoldMode(s0 => new Set(s0).add(r.id)); return }
     if (v === '__none__') { upd(r.id, { [key]: null }, 'Roommate removed'); return }
     guard(async () => { await updateRoom(sb(), r.id, { [key]: v }); await setTravelerFlag(sb(), eventId, v, 'needs_room', true) }, 'Guest changed')
   }
   const guestCell = (r, slot) => {
     const key = `staff_id_${slot}`
     const staffId = r[key]
-    const isHold = slot === 1 && !r.staff_id_1 && (holdMode.has(r.id) || !!r.notes)
-    if (isHold) {
-      return (
-        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          <InlineInput ariaLabel="Hold Label" disabled={!canEdit} value={r.notes} placeholder="Hold - Label" onSave={v => upd(r.id, { notes: v })} />
-          {canEdit && <span role="button" aria-label="Choose A Guest Instead" title="Choose A Guest Instead" onClick={() => { setHoldMode(s0 => { const n = new Set(s0); n.delete(r.id); return n }); if (r.notes) upd(r.id, { notes: '' }) }} style={{ cursor: 'pointer', ...muted }}>×</span>}
-        </div>
-      )
+    // A hold row, or a room with no guest yet: click the text and type a name. Picking a person replaces the hold;
+    // Enter on text that matches nobody keeps it as the hold label; Escape cancels.
+    if (slot === 1 && !staffId) {
+      if (canEdit && typingRoom === r.id) {
+        return <Typeahead autoFocus ariaLabel="Guest Or Hold Label" placeholder="Name Or Hold Label" initial={r.notes || ''} holdLabel="Keep As Hold" search={findGuests} onDone={() => setTypingRoom('')}
+          onPick={(id) => performDrop({ staffId: id, fromRoomId: null }, { type: 'room', roomId: r.id })} onHold={(text) => { if (text !== (r.notes || '')) upd(r.id, { notes: text }, 'Hold renamed') }} />
+      }
+      return <button type="button" className="plain-text-btn" disabled={!canEdit} title={canEdit ? 'Click To Add A Guest Or Rename The Hold' : undefined} onClick={() => setTypingRoom(r.id)} style={{ cursor: canEdit ? 'text' : 'default', ...(r.notes ? {} : muted) }}>{r.notes || 'Select Guest'}</button>
     }
     if (slot === 2 && !staffId) {
       if (canEdit && roommateFor === r.id) return <Typeahead autoFocus ariaLabel="Add Roommate" placeholder="Add Roommate…" search={findGuests} onDone={() => setRoommateFor('')} onPick={(id) => performDrop({ staffId: id, fromRoomId: null }, { type: 'room', roomId: r.id })} />
@@ -239,7 +238,7 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
     return (
       <div draggable={!!(staffId && canEdit)} onDragStart={staffId && canEdit ? startDrag({ staffId, fromRoomId: r.id }) : undefined} onDragEnd={endDrag} style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
         <PickText ariaLabel={`Guest ${slot}`} disabled={!canEdit} value={staffId || ''} searchable width={230} options={guestOptions(slot)} onPick={(v) => pickGuest(r, slot, v)} title="Click To Change Guest">
-          {staffId ? nameOf(staffId) : <span style={muted}>Select Guest</span>}
+          {nameOf(staffId)}
         </PickText>
       </div>
     )
@@ -257,17 +256,17 @@ export default function HotelTab({ eventId, event, data, canEdit, reload, undoab
   }
 
   const cols = [
-    { key: 'n', label: '#', width: 3, render: x => (canEdit ? <span draggable onDragStart={startDrag({ roomId: x.room.id })} onDragEnd={endDrag} title="Drag This Room To Another Cost Group" style={{ ...handle, fontSize: FS.body }}>{x.index}</span> : x.index) },
-    { key: 'g1', label: 'Guest 1', width: 13, render: x => guestCell(x.room, 1) },
-    { key: 'g2', label: 'Guest 2', width: 13, render: x => guestCell(x.room, 2) },
-    { key: 'type', label: 'Type', width: 6, render: x => <PickText ariaLabel="Room Type" disabled={!canEdit} width={150} value={ROOM_TYPES.includes(x.room.room_type) ? x.room.room_type : '1 Bed'} options={ROOM_TYPES.map(t => ({ value: t, label: t }))} onPick={v => { if (v !== x.room.room_type) upd(x.room.id, { room_type: v }, 'Room type changed') }} /> },
-    { key: 'in', label: 'Check In', width: 11, wrap: true, render: x => dateCell(x, 'in') },
-    { key: 'out', label: 'Check Out', width: 11, wrap: true, render: x => dateCell(x, 'out') },
-    { key: 'nights', label: 'Nights', width: 8, align: 'center', render: x => x.info.nights },
-    { key: 'early', label: 'Early Check-In', width: 10, align: 'center', render: x => <Check checked={!!x.room.early_check_in} disabled={!canEdit} label="Early Check-In" onChange={() => upd(x.room.id, { early_check_in: !x.room.early_check_in })} /> },
-    { key: 'conf', label: 'Conf #', width: 11, render: x => <InlineInput ariaLabel="Confirmation" disabled={!canEdit} value={x.room.confirmation_number} onSave={v => upd(x.room.id, { confirmation_number: v })} /> },
-    { key: 'parking', label: 'Parking', width: 10, render: x => <PickText ariaLabel="Parking" disabled={!canEdit} width={150} value={x.room.parking || ''} options={[{ value: '', label: 'None' }, { value: 'self', label: 'Self' }, { value: 'valet', label: 'Valet' }]} onPick={v => { if (v !== (x.room.parking || '')) upd(x.room.id, { parking: v || null }, 'Parking changed') }} /> },
-    { key: 'more', label: '', width: 4, align: 'center', render: x => (canEdit ? <RoomMenu room={x.room} groups={allGroups} onDelete={() => removeRoom(x.room)} onMove={(g) => guard(() => runRoomOps(sb(), eventId, planRoomToGroup(x.room, g).ops), 'Room moved to another cost group')} /> : null) },
+    { key: 'n', label: '#', width: 32, render: x => (canEdit ? <span draggable onDragStart={startDrag({ roomId: x.room.id })} onDragEnd={endDrag} title="Drag This Room To Another Cost Group" style={{ ...handle, fontSize: FS.body }}>{x.index}</span> : x.index) },
+    { key: 'g1', label: 'Guest 1', flex: true, min: 102, render: x => guestCell(x.room, 1) },
+    { key: 'g2', label: 'Guest 2', flex: true, min: 102, render: x => guestCell(x.room, 2) },
+    { key: 'type', label: 'Type', width: 56, render: x => <PickText ariaLabel="Room Type" disabled={!canEdit} width={150} value={ROOM_TYPES.includes(x.room.room_type) ? x.room.room_type : '1 Bed'} options={ROOM_TYPES.map(t => ({ value: t, label: t }))} onPick={v => { if (v !== x.room.room_type) upd(x.room.id, { room_type: v }, 'Room type changed') }} /> },
+    { key: 'in', label: 'Check In', width: 80, wrap: true, render: x => dateCell(x, 'in') },
+    { key: 'out', label: 'Check Out', width: 80, wrap: true, render: x => dateCell(x, 'out') },
+    { key: 'nights', label: 'Nights', width: 58, align: 'center', render: x => x.info.nights },
+    { key: 'early', label: 'Early Check-In', width: 76, align: 'center', render: x => <Check checked={!!x.room.early_check_in} disabled={!canEdit} label="Early Check-In" onChange={() => upd(x.room.id, { early_check_in: !x.room.early_check_in })} /> },
+    { key: 'conf', label: 'Conf #', width: 86, render: x => <InlineInput ariaLabel="Confirmation" disabled={!canEdit} value={x.room.confirmation_number} onSave={v => upd(x.room.id, { confirmation_number: v })} /> },
+    { key: 'parking', label: 'Parking', width: 68, render: x => <PickText ariaLabel="Parking" disabled={!canEdit} width={150} value={x.room.parking || ''} options={[{ value: '', label: 'None' }, { value: 'self', label: 'Self' }, { value: 'valet', label: 'Valet' }]} onPick={v => { if (v !== (x.room.parking || '')) upd(x.room.id, { parking: v || null }, 'Parking changed') }} /> },
+    { key: 'more', label: '', width: 32, align: 'center', render: x => (canEdit ? <RoomMenu room={x.room} groups={allGroups} onDelete={() => removeRoom(x.room)} onMove={(g) => guard(() => runRoomOps(sb(), eventId, planRoomToGroup(x.room, g).ops), 'Room moved to another cost group')} /> : null) },
   ]
 
   const groups = totals.subtotals.map(s => ({ ...s, name: s.group || NO_GROUP, list: totals.rows.filter(r => (r.room.cost_group || '') === s.group) })).filter(g => g.list.length || g.group)

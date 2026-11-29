@@ -18,7 +18,7 @@ export const BTN_S = { ...BTN, padding: '5px 10px', fontSize: FS.small }
 // Chips (mockup .chip / c-g / c-b / c-a / c-p / c-n / c-r)
 const tone = (c, text = c) => ({ color: text, background: `color-mix(in srgb, ${c} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${c} 38%, transparent)` })
 export const CHIP_TONES = {
-  green: tone('var(--color-success)'), blue: tone('var(--color-info)'), yellow: { color: '#1a1a1a', background: '#FFD60A', border: '1px solid #FFD60A' },
+  green: tone('var(--color-success)'), blue: tone('var(--color-info)'), yellow: { color: 'var(--hold-text)', background: 'var(--hold-fill)', border: '1px solid var(--hold-border)' },
   purple: tone('#a855f7', 'var(--text-purple-legible)'), grey: { color: 'var(--text-muted-legible)', background: 'rgba(100,116,139,0.10)', border: `1px solid ${LINE}` }, red: tone('var(--color-danger)'),
 }
 export const STATUS_TONE = { hold: 'yellow', good_to_book: 'blue', needs_approval: 'purple', booked: 'green', cancelled: 'red' }
@@ -41,14 +41,16 @@ export function Chip({ tone: t = 'grey', children, onClick, anchorRef, title, di
   return <span ref={anchorRef} title={title} style={style}>{children}</span>
 }
 
-// Round pill used for the Both / Travel To / Travel From control and the status filters: same height and radius, selected = filled
+// Round pill used for the Both / Travel To / Travel From control and the status filters: same height and radius, selected = filled.
+// Hold uses the shared Hold colors, like the Hold status chip.
 export function Pill({ children, selected, onClick, tone: t = 'blue', title }) {
   const c = CHIP_TONES[t] || CHIP_TONES.blue
-  const yellow = t === 'yellow'
+  const hold = t === 'yellow'
+  const off = hold ? { border: c.border, background: c.background, color: c.color } : { border: `1px solid ${c.color}`, background: 'transparent', color: c.color }
+  const on = hold ? { border: '1px solid var(--hold-solid)', background: 'var(--hold-solid)', color: 'var(--hold-on-solid)' } : { border: `1px solid ${c.color}`, background: c.color, color: 'var(--text-on-info)' }
   return (
     <button type="button" title={title} onClick={onClick} aria-pressed={!!selected}
-      style={{ fontFamily: 'inherit', fontSize: FS.small, fontWeight: 600, height: 28, padding: '0 14px', borderRadius: 999, cursor: 'pointer', whiteSpace: 'nowrap', boxSizing: 'border-box',
-        border: `1px solid ${yellow ? '#c9a400' : c.color}`, background: selected ? (yellow ? '#FFD60A' : c.color) : 'transparent', color: selected ? (yellow ? '#1a1a1a' : 'var(--text-on-info)') : (yellow ? 'var(--text-primary)' : c.color) }}>{children}</button>
+      style={{ fontFamily: 'inherit', fontSize: FS.small, fontWeight: 600, height: 28, padding: '0 14px', borderRadius: 999, cursor: 'pointer', whiteSpace: 'nowrap', boxSizing: 'border-box', ...(selected ? on : off) }}>{children}</button>
   )
 }
 

@@ -43,6 +43,12 @@
   --text-muted-legible: #666666;
   --text-purple-legible: #6d3fc4;
   --text-on-info: #ffffff;
+  /* The Hold status pill: amber border, light amber fill, dark amber text (4.5:1 or better); solid when selected */
+  --hold-text: #b45309;
+  --hold-fill: #fff6d6;
+  --hold-border: #f59e0b;
+  --hold-solid: #fbbf24;
+  --hold-on-solid: #1a1a1a;
   --text-disabled: #cccccc;
 
   /* Brand */
@@ -125,6 +131,11 @@
   --text-muted-legible: #a0a0a0;
   --text-purple-legible: #c084fc;
   --text-on-info: #06101f;
+  --hold-text: #ffd60a;
+  --hold-fill: color-mix(in srgb, #ffd60a 14%, transparent);
+  --hold-border: color-mix(in srgb, #ffd60a 55%, transparent);
+  --hold-solid: #ffd60a;
+  --hold-on-solid: #06101f;
   --text-disabled: #333333;
 
   --glass-tile-bg: rgba(0, 0, 0, 0.55);

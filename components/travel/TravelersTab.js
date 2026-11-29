@@ -5,7 +5,7 @@
 import { useMemo, useRef, useState, useEffect } from 'react'
 import { quickToast } from '@/lib/quickToast'
 import { getSupabase } from '@/lib/supabase'
-import { TRIP_STATUS_MENU, TRIP_MODES, statusLabel, modeLabel, isEntered, tripDate, tripTime, tripAirport, hasFlightFields, COST_CATEGORIES,
+import { TRIP_STATUS_MENU, TRIP_MODES, statusLabel, modeLabel, isEntered, tripDate, tripTime, tripAirport, showsSegments, showsConfirmation, COST_CATEGORIES,
   upsertTrip, saveSegments, saveCosts, setTripStatus, setTripMode, planStatusChange, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { runRoomOps } from '@/lib/travel/hotelData'
@@ -19,7 +19,7 @@ import { FS, CARD, LINE, SMALL_LABEL, BTN_S, Chip, Pill, STATUS_TONE, CHIP_TONES
 
 const DIRS = [{ key: 'both', label: 'Both' }, { key: 'in', label: 'Travel To' }, { key: 'out', label: 'Travel From' }]
 const RANK = { hold: 0, good_to_book: 1, needs_approval: 2, booked: 3 }
-const flyerRank = (t) => (t && !hasFlightFields(t.mode) ? 1 : 0)
+const flyerRank = (t) => (t && !showsSegments(t.mode) ? 1 : 0)
 const link = { color: 'var(--text-muted-legible)' }
 const catLabel = (v) => COST_CATEGORIES.find(c => c.value === v)?.label || v
 
@@ -36,7 +36,7 @@ function StatusMenu({ canEdit, onChange, status, hasTrips = true, person = true 
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const interactive = canEdit && person
-  const options = TRIP_STATUS_MENU.map(o => ({ value: o.value, label: o.label, icon: <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: '50%', flexShrink: 0, border: CHIP_TONES[STATUS_TONE[o.value]].border, background: o.value === 'hold' ? '#FFD60A' : CHIP_TONES[STATUS_TONE[o.value]].color }} />, disabled: o.value === 'cancelled' && !hasTrips, hint: o.value === 'cancelled' && !hasTrips ? 'No Trip Yet' : '' }))
+  const options = TRIP_STATUS_MENU.map(o => ({ value: o.value, label: o.label, icon: <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: '50%', flexShrink: 0, border: CHIP_TONES[STATUS_TONE[o.value]].border, background: o.value === 'hold' ? 'var(--hold-solid)' : CHIP_TONES[STATUS_TONE[o.value]].color }} />, disabled: o.value === 'cancelled' && !hasTrips, hint: o.value === 'cancelled' && !hasTrips ? 'No Trip Yet' : '' }))
   return (
     <>
       <Chip tone={STATUS_TONE[status]} anchorRef={ref} disabled={!interactive} title={interactive ? 'Click To Change Status' : !person ? 'Assign Someone On The Staffing Grid First' : undefined}
@@ -46,14 +46,14 @@ function StatusMenu({ canEdit, onChange, status, hasTrips = true, person = true 
   )
 }
 
-// Two rows. Flying or rail: "Delta 1234 · 2:30 PM" over the mode icon and the airport code. Driving, carpool and books own: one row with the icon.
+// Two rows. Flying or rail: "Delta 1234 · 2:30 PM" over the mode icon and the airport code. Every other mode: one row with the icon.
 // Only the parts that exist are shown. The date follows the airport so rows still read in order.
 function Leg({ trip }) {
   if (!trip) return <span style={link}>Not Entered</span>
   const date = tripDate(trip) ? fmtDay(tripDate(trip)) : ''
   const time = tripTime(trip) ? formatTime(tripTime(trip)) : ''
   const row = { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
-  if (['driving', 'carpool', 'books_own'].includes(trip.mode)) {
+  if (!showsSegments(trip.mode)) {
     return <div style={row}><ModeIcon mode={trip.mode} /><span>{modeLabel(trip.mode)}</span>{date && <span style={link}>· {date}</span>}</div>
   }
   const lead = trip.direction === 'in' ? trip.segments[trip.segments.length - 1] : trip.segments[0]
@@ -150,7 +150,7 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
     await run(`${nameOf(p.staffId)}: Trip saved`, async () => {
       const sb = getSupabase()
       const t = await upsertTrip(sb, eventId, p.staffId, p.direction, p.fields)
-      await saveSegments(sb, t.id, p.segments)
+      if (p.segments !== null) await saveSegments(sb, t.id, p.segments) // null: a mode without segments keeps whatever was there
       await saveCosts(sb, t.id, p.costs)
     })
     setSaving(false)
@@ -180,16 +180,16 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
   const showIn = dir !== 'out', showOut = dir !== 'in'
   const both = showIn && showOut
   const cols = [
-    { key: 'role', label: 'Role', width: 10, wrap: true, render: p => p.role },
-    { key: 'name', label: 'Name', width: 18, wrap: true, render: p => (p.tbd ? <span style={{ ...link, fontStyle: 'italic', fontWeight: 600 }}>TBD</span> : <b>{personName(p.staff)}</b>) },
-    { key: 'mode', label: 'Mode', width: 5, render: p => <ModeIcons toMode={p.inT?.mode} fromMode={p.outT?.mode} /> },
-    { key: 'status', label: 'Status', width: 11, render: p => <div onClick={e => e.stopPropagation()}><StatusMenu canEdit={canEdit} person={!p.tbd} hasTrips={p.list.length > 0} status={p.status} onChange={(st) => setStatuses(p, st)} /></div> },
-    ...(showIn ? [{ key: 'in', label: 'Inbound · Final Arrival', width: both ? 17 : 34, wrap: true, render: p => <Leg trip={p.inT} /> }] : []),
-    ...(showOut ? [{ key: 'out', label: 'Outbound · First Departure', width: both ? 17 : 34, wrap: true, render: p => <Leg trip={p.outT} /> }] : []),
-    { key: 'room', label: 'Room', width: 5, align: 'center', render: box('needs_room', 'Room') },
-    { key: 'perdiem', label: 'Per Diem', width: 6, align: 'center', render: box('per_diem_eligible', 'Per Diem') },
-    { key: 'rental', label: 'Rental', width: 7, align: 'center', render: box('needs_rental', 'Rental') },
-    { key: 'chev', label: '', width: 4, align: 'center', render: p => (p.tbd ? '' : <span style={{ display: 'inline-flex' }}><Chevron open={!!expanded[p.key]} /></span>) },
+    { key: 'role', label: 'Role', width: 115, wrap: true, render: p => p.role },
+    { key: 'name', label: 'Name', width: 190, wrap: true, render: p => (p.tbd ? <span style={{ ...link, fontStyle: 'italic', fontWeight: 600 }}>TBD</span> : <b>{personName(p.staff)}</b>) },
+    { key: 'mode', label: 'Mode', width: 64, render: p => <ModeIcons toMode={p.inT?.mode} fromMode={p.outT?.mode} /> },
+    { key: 'status', label: 'Status', width: 152, render: p => <div onClick={e => e.stopPropagation()}><StatusMenu canEdit={canEdit} person={!p.tbd} hasTrips={p.list.length > 0} status={p.status} onChange={(st) => setStatuses(p, st)} /></div> },
+    ...(showIn ? [{ key: 'in', label: 'Inbound · Final Arrival', flex: true, min: 150, wrap: true, render: p => <Leg trip={p.inT} /> }] : []),
+    ...(showOut ? [{ key: 'out', label: 'Outbound · First Departure', flex: true, min: 150, wrap: true, render: p => <Leg trip={p.outT} /> }] : []),
+    { key: 'room', label: 'Room', width: 56, align: 'center', render: box('needs_room', 'Room') },
+    { key: 'perdiem', label: 'Per Diem', width: 60, align: 'center', render: box('per_diem_eligible', 'Per Diem') },
+    { key: 'rental', label: 'Rental', width: 66, align: 'center', render: box('needs_rental', 'Rental') },
+    { key: 'chev', label: '', width: 34, align: 'center', render: p => (p.tbd ? '' : <span style={{ display: 'inline-flex' }}><Chevron open={!!expanded[p.key]} /></span>) },
   ]
 
   // Expanded row: flat label-and-value lines, two columns (Travel To, Travel From), no boxes
@@ -225,26 +225,42 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
         </div>
       )
     }
+    const driving = !showsConfirmation(trip.mode) // driving or carpool: only mode, miles and notes
     const est = trip.costs.reduce((a, c) => a + (Number(c.estimated) || 0), 0)
     const actuals = trip.costs.filter(c => c.actual !== null && c.actual !== undefined)
+    const mileage = trip.costs.filter(c => c.category === 'mileage' && c.miles !== null && c.miles !== undefined)
+    const changeMode = (m) => {
+      if (m === trip.mode) return
+      if (!showsSegments(m) && showsSegments(trip.mode) && trip.segments.length && !confirm(`${nameOf(trip.staff_id)}'s trip has segments. Switching to ${modeLabel(m)} removes them. Continue?`)) return
+      run(`${nameOf(trip.staff_id)}: ${modeLabel(m)}`, () => setTripMode(getSupabase(), trip.id, m))
+    }
     return (
       <div>
         <div style={{ ...SMALL_LABEL, marginBottom: 6 }}>{heading}</div>
         {line('Mode', (
           <PickText ariaLabel="Mode" disabled={!canEdit} value={trip.mode} width={190}
             options={TRIP_MODES.map(m => ({ value: m.value, label: m.label, icon: <ModeIcon mode={m.value} /> }))}
-            onPick={(m) => run(`${nameOf(trip.staff_id)}: ${modeLabel(m)}`, () => setTripMode(getSupabase(), trip.id, m))}>
+            onPick={changeMode}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ModeIcon mode={trip.mode} />{modeLabel(trip.mode)}</span>
           </PickText>))}
-        {line('Confirmation', trip.confirmation || <span style={link}>Not Booked Yet</span>)}
-        {trip.segments.length === 0 ? line('Segments', <span style={link}>None Entered</span>) : trip.segments.map((s, i) => segLine(s, i, trip))}
-        {trip.notes && line('Notes', trip.notes)}
-        {trip.costs.map((c, i) => line(i === 0 ? 'Costs' : '', <span>{catLabel(c.category)}{c.category === 'mileage' && c.miles ? ` · ${c.miles} Miles` : ''}{c.note ? ` · ${c.note}` : ''} · Budget {money(c.estimated)} · Actual {c.actual === null || c.actual === undefined ? '—' : money(c.actual)}</span>))}
-        {trip.costs.length > 0 && line('Total', <b>Budget {money(est)} · Actual {actuals.length ? money(actuals.reduce((a, c) => a + Number(c.actual), 0)) : '—'}</b>)}
+        {driving ? (
+          <>
+            {mileage.length > 0 && line('Miles', mileage.reduce((a, c) => a + Number(c.miles), 0))}
+            {line('Notes', trip.notes || <span style={link}>—</span>)}
+          </>
+        ) : (
+          <>
+            {line('Confirmation', trip.confirmation || <span style={link}>Not Booked Yet</span>)}
+            {showsSegments(trip.mode) && (trip.segments.length === 0 ? line('Segments', <span style={link}>None Entered</span>) : trip.segments.map((s, i) => segLine(s, i, trip)))}
+            {trip.notes && line('Notes', trip.notes)}
+            {trip.costs.map((c, i) => line(i === 0 ? 'Costs' : '', <span>{catLabel(c.category)}{c.category === 'mileage' && c.miles ? ` · ${c.miles} Miles` : ''}{c.note ? ` · ${c.note}` : ''} · Budget {money(c.estimated)} · Actual {c.actual === null || c.actual === undefined ? '—' : money(c.actual)}</span>))}
+            {trip.costs.length > 0 && line('Total', <b>Budget {money(est)} · Actual {actuals.length ? money(actuals.reduce((a, c) => a + Number(c.actual), 0)) : '—'}</b>)}
+          </>
+        )}
         {canEdit && (
           <div style={{ display: 'flex', gap: 14, marginTop: 6 }}>
             <button type="button" onClick={() => setModal({ trip })} style={textBtn(false)}>Edit</button>
-            {!(direction === 'in' ? p.outT : p.inT) && <button type="button" onClick={() => copyReturn(trip)} style={textBtn(false)}>Copy To Return Trip</button>}
+            {!driving && !(direction === 'in' ? p.outT : p.inT) && <button type="button" onClick={() => copyReturn(trip)} style={textBtn(false)}>Copy To Return Trip</button>}
             <button type="button" onClick={() => removeTrip(trip)} style={textBtn(true)}>Delete</button>
           </div>
         )}
@@ -283,7 +299,7 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search Name, Role, Flight, Confirmation" style={{ fontFamily: 'inherit', fontSize: FS.body, border: `1px solid ${LINE}`, borderRadius: 6, padding: '7px 12px', minWidth: 260, background: 'var(--surface-card)', color: 'var(--text-primary)', outline: 'none' }} />
       </div>
 
-      <TableShell cols={cols} minWidth={1000}>
+      <TableShell cols={cols}>
         {groups.length === 0 && <EmptyRow cols={cols}>{persons.length ? 'No travelers match.' : 'No one is assigned to this event yet.'}</EmptyRow>}
         {groups.map(g => (
           <FragmentWith key={g.dept}>
