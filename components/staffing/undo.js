@@ -9,7 +9,6 @@
 //
 // Restoring a person onto an event goes through canAssign (the double-booking rule) first, so an undo can never create a double booking.
 import { canAssign } from '@/lib/staffingGuard'
-import { removeUnusedReceipts } from '@/lib/travel/receipts'
 
 const PAGE = 1000
 
@@ -120,10 +119,7 @@ export async function applyUndo(supabase, ops) {
   for (const r of ops.legs.deleted) await run('ride', supabase.from('ground_legs').insert([r]))
   for (const c of ops.legs.changed) await run('ride', supabase.from('ground_legs').update(withoutKeys(c.before, ['id', 'created_at'])).eq('id', c.before.id))
   for (const r of ops.files.deleted) await run('receipt', supabase.from('trip_files').insert([r]))
-  if (ops.files.created.length) {
-    await run('receipt', supabase.from('trip_files').delete().in('id', ops.files.created.map(r => r.id)))
-    await removeUnusedReceipts(supabase, ops.files.created.map(r => r.storage_path)).catch(e => console.error('undo: receipt file not removed:', e.message))
-  }
+  if (ops.files.created.length) await run('receipt', supabase.from('trip_files').delete().in('id', ops.files.created.map(r => r.id))) // the file is swept later
   if (ops.trips.created.length) await run('trip', supabase.from('trips').delete().in('id', ops.trips.created.map(r => r.id)))
   if (A.created.length) await run('assignment', supabase.from('staff_assignments').delete().in('id', A.created.map(r => r.id)))
   if (ops.tourPositions.created.length) await run('tour position', supabase.from('tour_positions').delete().in('id', ops.tourPositions.created.map(r => r.id)))

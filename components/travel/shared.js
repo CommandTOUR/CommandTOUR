@@ -12,7 +12,7 @@ export const CARD = { background: 'var(--surface-card)', border: `1px solid ${LI
 export const SMALL_LABEL = { fontSize: FS.header, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-muted-legible)' }
 export const INPUT = { fontSize: FS.body, padding: '8px 10px', borderRadius: 6, border: `1px solid ${LINE}`, background: 'var(--surface-card)', color: 'var(--text-primary)', outline: 'none', width: '100%', boxSizing: 'border-box', fontFamily: 'inherit' }
 export const BTN = { fontFamily: 'inherit', fontSize: FS.body, fontWeight: 600, borderRadius: 6, padding: '8px 14px', border: `1px solid ${LINE}`, background: 'var(--surface-card)', color: 'var(--text-primary)', cursor: 'pointer' }
-export const BTN_P = { ...BTN, background: 'var(--color-info)', borderColor: 'var(--color-info)', color: 'var(--text-on-info)' }
+export const BTN_P = { ...BTN, background: 'var(--color-info)', border: '1px solid var(--color-info)', color: 'var(--text-on-info)' }
 export const BTN_S = { ...BTN, padding: '5px 10px', fontSize: FS.small }
 
 export const BTN_XS = { ...BTN_S, padding: '2px 8px' } // inside a row or a group header

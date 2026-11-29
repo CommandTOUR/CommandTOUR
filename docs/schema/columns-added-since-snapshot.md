@@ -21,7 +21,7 @@ Flying and Rail trips take their dates from `trip_segments` and ignore these. `l
 
 ## trip_files (new table, 20261130090000)
 
-One row per stored document per trip. One file can serve several trips; the file is removed from storage when no row points at it. `lib/travel/receipts.js` is the only code that reads or writes it, apart from Undo.
+One row per stored document per trip. One file can serve several trips; once no row points at a file it is removed from storage (see `receipt_cleanup`). `lib/travel/receipts.js` is the only code that reads or writes it, apart from Undo.
 
 | Column | Type | Nullable | Default |
 |---|---|---|---|
@@ -38,4 +38,17 @@ Row-level security: ops roles only (`is_ops()`), read and write.
 ## Storage bucket travel-receipts (20261130090000)
 
 Private. 4 MB file limit; PDF, PNG, JPG and TXT only. Ops roles only. Files are opened through signed links that expire after 5 minutes.
+
+## receipt_cleanup (new table, 20261130100000)
+
+Files waiting to be removed from storage. Filled by the `trip_files_track_cleanup` trigger when the last row pointing at a file is deleted (directly or by cascade); a row is taken off again if the file is re-linked (Undo).
+
+| Column | Type | Nullable | Default |
+|---|---|---|---|
+| storage_path | text | No | primary key |
+| queued_at | timestamptz | No | now() |
+
+Row-level security: ops roles only.
+
+`receipts_to_remove()` returns up to 100 paths that no trip points at and that were either listed more than 2 minutes ago, or uploaded more than an hour ago without ever being linked. `components/travel/ReceiptSweeper.js` calls it when the app opens and every 3 minutes while an ops user has it open, removes those files through the Storage API, then clears their rows. A database function cannot delete the files itself.
 
