@@ -5,7 +5,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { quickToast } from '@/lib/quickToast'
 import { getSupabase } from '@/lib/supabase'
-import { isLive, tripDate, tripTime, tripAirport, showsSegments } from '@/lib/travel/trips'
+import { isLive, tripDate, tripTime, tripAirport, tripDayOffset, showsSegments } from '@/lib/travel/trips'
+import { withOffset } from '@/lib/travel/arrival'
 import { GROUND_METHODS, methodLabel, writeRide, buildRides, suggestRides, planGroup, planRemoveRider, planRideEdit, addRentalCar, updateRentalCar, deleteRentalCar } from '@/lib/travel/ground'
 import { parseTime, formatTime } from '@/lib/travel/time'
 import { TableShell, BodyRow, GroupRow, EmptyRow, TotalRow } from './DataTable'
@@ -53,7 +54,7 @@ export default function GroundTab({ eventId, data, canEdit, reload, undoable }) 
   const live = useMemo(() => trips.filter(isLive), [trips])
   const ridesOf = (direction) => {
     const list = live.filter(t => t.direction === direction)
-      .map(t => ({ trip: t, staffId: t.staff_id, name: personName(t.staff), leg: legOf(t.staff_id, direction) || null, date: tripDate(t), time: tripTime(t) }))
+      .map(t => ({ trip: t, staffId: t.staff_id, name: personName(t.staff), leg: legOf(t.staff_id, direction) || null, date: tripDate(t), time: tripTime(t), offset: direction === 'in' ? tripDayOffset(t) : null }))
       .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.time || '99').localeCompare(b.time || '99') || a.name.localeCompare(b.name))
     return buildRides(list)
   }
@@ -88,7 +89,7 @@ export default function GroundTab({ eventId, data, canEdit, reload, undoable }) 
 
   const tripCols = (direction, rides) => [
     { key: 'select', label: '', width: 32, align: 'center', render: ({ ride, index }) => (canEdit ? <Check checked={ride.rows.every(r => selected[direction].has(r.staffId))} label={`Select ${ride.rows.map(r => r.name).join(', ')}`} onChange={(e) => tick(direction, rides, index, e)} /> : null) },
-    { key: 'time', label: direction === 'in' ? 'Arrives' : 'Leaves', width: 84, wrap: true, render: ({ ride }) => { const times = unique(ride.rows.map(r => r.time)).sort(); return times.length ? [times[0], times.length > 1 ? times[times.length - 1] : null].filter(Boolean).map(formatTime).join(' – ') : <span style={muted}>{noTime(ride.rows[0].trip)}</span> } },
+    { key: 'time', label: direction === 'in' ? 'Arrives' : 'Leaves', width: 98, wrap: true, render: ({ ride }) => { const times = unique([...ride.rows].sort((a, b) => (a.offset || 0) - (b.offset || 0) || String(a.time || '').localeCompare(String(b.time || ''))).map(r => (r.time ? withOffset(formatTime(r.time), r.offset) : null))); return times.length ? [times[0], times.length > 1 ? times[times.length - 1] : null].filter(Boolean).map((t, i) => <span key={t} style={{ whiteSpace: 'nowrap' }}>{i ? ' – ' : ''}{t}</span>) : <span style={muted}>{noTime(ride.rows[0].trip)}</span> } },
     { key: 'name', label: 'Name', width: 176, wide: 220, xwide: 300, wrap: true, render: ({ ride }) => {
       const others = rides.filter(o => o !== ride && o.rows.length === 1 && o.date === ride.date).flatMap(o => o.rows)
       return (
@@ -141,7 +142,7 @@ export default function GroundTab({ eventId, data, canEdit, reload, undoable }) 
         </SectionHead>
         {suggestions.map(sg => (
           <div key={sg.key} data-ride-suggestion="" style={{ ...CARD, padding: CARD_PAD, marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: FS.body }}>
-            <span><b>Same Ride?</b> <span style={muted}>{fmtDay(sg.date)} · {formatTime(sg.time)} · {methodLabel(sg.method)}{sg.location ? ` · ${sg.location}` : ''} ·</span> <Riders names={sg.rows.map(r => r.name)} /></span>
+            <span><b>Same Ride?</b> <span style={muted}>{fmtDay(sg.date)} · {withOffset(formatTime(sg.time), sg.rows[0].leg?.pickup_time ? 0 : sg.rows[0].offset)} · {methodLabel(sg.method)}{sg.location ? ` · ${sg.location}` : ''} ·</span> <Riders names={sg.rows.map(r => r.name)} /></span>
             <button type="button" disabled={busy} onClick={() => group(direction, sg.rows)} style={BTN_S}>Group As One Ride</button>
           </div>
         ))}

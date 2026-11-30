@@ -146,21 +146,30 @@ const ymd = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 // Plain text date ("Mon, Jan 4") that opens a small calendar. onPick('YYYY-MM-DD'); the Clear button calls onPick('').
-export function DatePick({ value, onPick, disabled, placeholder = '—', clearLabel = 'Clear', ariaLabel }) {
+// A blank date stays blank until a day is picked. anchor: the date whose month an empty picker opens on (without one, this month).
+// today={false} leaves out the Today button: used for flight and trip dates, which are never defaulted to today.
+export function DatePick({ value, onPick, disabled, placeholder = '—', clearLabel = 'Clear', ariaLabel, anchor, today: offerToday = true, text, autoFocus, style: buttonStyle }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const menuRef = useRef(null)
   const base = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || '')
   const today = new Date()
-  const [view, setView] = useState(() => ({ y: base ? +base[1] : today.getFullYear(), m: base ? +base[2] - 1 : today.getMonth() }))
+  const start = base || /^(\d{4})-(\d{2})-(\d{2})/.exec(anchor || '')
+  const month = () => ({ y: start ? +start[1] : today.getFullYear(), m: start ? +start[2] - 1 : today.getMonth() })
+  const [view, setView] = useState(month)
   const style = useAnchoredMenu(ref, open, 236, 290)
-  useEffect(() => { if (open && base) setView({ y: +base[1], m: +base[2] - 1 }) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) setView(month()) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  // the keyboard moves into the calendar when it opens, and back to the date when it closes
+  const placed = !!style
+  useEffect(() => { if (open && placed) (menuRef.current?.querySelector('[data-day-focus]') || menuRef.current?.querySelector('button[data-day]'))?.focus() }, [open, placed])
+  const close = () => { setOpen(false); ref.current?.focus() }
   useEffect(() => {
     if (!open) return
     const onDown = (e) => { if (!menuRef.current?.contains(e.target) && !ref.current?.contains(e.target)) setOpen(false) }
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey) }
+    // Escape closes only the calendar, not the form or editor around it
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); ref.current?.focus() } }
+    document.addEventListener('mousedown', onDown); document.addEventListener('keydown', onKey, true)
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey, true) }
   }, [open])
   const first = new Date(view.y, view.m, 1).getDay()
   const days = new Date(view.y, view.m + 1, 0).getDate()
@@ -169,8 +178,8 @@ export function DatePick({ value, onPick, disabled, placeholder = '—', clearLa
   const nav = { background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-primary)', fontFamily: 'inherit', fontSize: FS.title, padding: '0 8px' }
   return (
     <>
-      <button ref={ref} type="button" className="plain-text-btn" aria-label={ariaLabel} title={disabled ? undefined : 'Click To Pick A Date'} disabled={disabled} onClick={() => setOpen(o => !o)} style={{ cursor: disabled ? 'default' : 'pointer' }}>
-        {value ? fmtDay(value) : <span style={muted}>{placeholder}</span>}
+      <button ref={ref} type="button" className="plain-text-btn" autoFocus={autoFocus} aria-label={ariaLabel} title={disabled ? undefined : 'Click To Pick A Date'} disabled={disabled} onClick={() => setOpen(o => !o)} style={{ cursor: disabled ? 'default' : 'pointer', ...buttonStyle }}>
+        {value ? (text || fmtDay)(value) : <span style={muted}>{placeholder}</span>}
       </button>
       {open && style && createPortal(
         <div ref={menuRef} role="dialog" aria-label="Pick A Date" style={{ ...style, zIndex: Z_MENU, background: 'var(--surface-card)', border: `1px solid ${LINE}`, borderRadius: 10, padding: 8, boxShadow: '0 8px 28px rgba(0,0,0,0.35)', boxSizing: 'border-box', maxHeight: 'none' }}>
@@ -185,15 +194,15 @@ export function DatePick({ value, onPick, disabled, placeholder = '—', clearLa
               const v = d ? ymd(view.y, view.m, d) : ''
               const sel = v && v === value
               return d ? (
-                <button key={i} type="button" onClick={() => { setOpen(false); onPick(v) }}
+                <button key={i} type="button" data-day={v} data-day-focus={v === (value || anchor) ? '' : undefined} onClick={() => { close(); onPick(v) }}
                   style={{ fontFamily: 'inherit', fontSize: FS.body, padding: '5px 0', borderRadius: 6, border: 'none', cursor: 'pointer', background: sel ? 'var(--color-info)' : 'transparent', color: sel ? 'var(--text-on-info)' : 'var(--text-primary)', fontWeight: sel ? 700 : 400 }}
                   onMouseEnter={e => { if (!sel) e.currentTarget.style.background = 'var(--glass-tile-hover)' }} onMouseLeave={e => { if (!sel) e.currentTarget.style.background = 'transparent' }}>{d}</button>
               ) : <span key={i} />
             })}
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
-            <button type="button" className="plain-text-btn" onClick={() => { setOpen(false); onPick(ymd(today.getFullYear(), today.getMonth(), today.getDate())) }} style={{ color: 'var(--color-info)', fontSize: FS.small, fontWeight: 600 }}>Today</button>
-            <button type="button" className="plain-text-btn" onClick={() => { setOpen(false); onPick('') }} style={{ color: 'var(--color-info)', fontSize: FS.small, fontWeight: 600 }}>{clearLabel}</button>
+            {offerToday ? <button type="button" className="plain-text-btn" onClick={() => { close(); onPick(ymd(today.getFullYear(), today.getMonth(), today.getDate())) }} style={{ color: 'var(--color-info)', fontSize: FS.small, fontWeight: 600 }}>Today</button> : <span />}
+            <button type="button" className="plain-text-btn" onClick={() => { close(); onPick('') }} style={{ color: 'var(--color-info)', fontSize: FS.small, fontWeight: 600 }}>{clearLabel}</button>
           </div>
         </div>, document.body)}
     </>

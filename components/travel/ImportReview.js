@@ -5,6 +5,7 @@ import { quickToast } from '@/lib/quickToast'
 import { TRIP_STATUS_MENU, statusLabel, modeLabel, airfareActual, tripDate } from '@/lib/travel/trips'
 import { tripFlags, attachFlags, existingTrip, hasData, stamp, approved } from '@/lib/travel/importing/plan'
 import { parseTime, formatTime } from '@/lib/travel/time'
+import { dayOffset, offsetMark } from '@/lib/travel/arrival'
 import { TableShell, BodyRow } from './DataTable'
 import { PickText, DatePick } from './cells'
 import { FS, LINE, SMALL_LABEL, CARD, CARD_PAD, BLOCK_GAP, STATUS_TONE, Pill, Chip, Check, InlineInput, InlineMoney, money, fmtDay, personName } from './shared'
@@ -57,7 +58,8 @@ export default function ImportReview({ doc, cross, context, staff, eventIds, onC
   )
   const segmentCols = (item, trip) => {
     const input = (field, label) => (x) => <InlineInput ariaLabel={label} value={x.s[field]} onSave={(v) => setSegment(item, trip, x.i, field, field.endsWith('airport') ? v.toUpperCase().slice(0, 3) : v)} />
-    const date = (field, label) => (x) => <DatePick ariaLabel={label} value={x.s[field]} onPick={(v) => setSegment(item, trip, x.i, field, v)} />
+    const eventDate = trip.direction === 'in' ? context.event?.load_in_date : context.event?.load_out_date
+    const date = (field, label) => (x) => <DatePick ariaLabel={label} value={x.s[field]} anchor={x.s.depart_date || x.s.arrive_date || eventDate} today={false} onPick={(v) => setSegment(item, trip, x.i, field, v)} />
     return [
       { key: 'airline', label: 'Airline', flex: true, min: 110, render: input('airline', 'Airline') },
       { key: 'flight', label: 'Flight', width: 74, render: input('flight_number', 'Flight Number') },
@@ -66,7 +68,7 @@ export default function ImportReview({ doc, cross, context, staff, eventIds, onC
       { key: 'dd', label: 'Depart Date', width: 112, render: date('depart_date', 'Depart Date') },
       { key: 'dt', label: 'Depart Time', width: 90, render: (x) => timeCell(item, trip, x.i, 'depart_time', x.s.depart_time) },
       { key: 'ad', label: 'Arrive Date', width: 112, render: date('arrive_date', 'Arrive Date') },
-      { key: 'at', label: 'Arrive Time', width: 90, render: (x) => timeCell(item, trip, x.i, 'arrive_time', x.s.arrive_time) },
+      { key: 'at', label: 'Arrive Time', width: 104, render: (x) => { const mark = x.s.arrive_time ? offsetMark(dayOffset(x.s.depart_date, x.s.arrive_date)) : ''; return <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>{timeCell(item, trip, x.i, 'arrive_time', x.s.arrive_time)}{mark && <span data-day-offset="">{mark}</span>}</div> } },
     ]
   }
 

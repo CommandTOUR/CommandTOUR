@@ -6,13 +6,14 @@ import { useMemo, useRef, useState, useEffect } from 'react'
 import { quickToast } from '@/lib/quickToast'
 import { getSupabase } from '@/lib/supabase'
 import { TRIP_STATUS_MENU, TRIP_MODES, statusLabel, modeLabel, isEntered, tripDate, tripTime, tripAirport, showsSegments, showsConfirmation, COST_CATEGORIES,
-  upsertTrip, saveSegments, fillSegmentTimes, saveCosts, setTripStatus, setTripMode, updateTripDates, planStatusChange, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
+  tripDayOffset, upsertTrip, saveSegments, fillSegmentTimes, saveCosts, setTripStatus, setTripMode, updateTripDates, planStatusChange, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { runRoomOps } from '@/lib/travel/hotelData'
 import { planUncheckRoom } from '@/lib/travel/rooming'
 import { formatTime, parseTime } from '@/lib/travel/time'
 import { describeTrip } from '@/lib/travelRework'
-import { missingInfo, segmentGaps } from '@/lib/travel/missing'
+import { missingInfo } from '@/lib/travel/missing'
+import { dayOffset, offsetMark, withOffset } from '@/lib/travel/arrival'
 import MissingWarning from './MissingWarning'
 import SegmentTimes from './SegmentTimes'
 import TripModal from './TripModal'
@@ -55,7 +56,7 @@ function StatusMenu({ canEdit, onChange, status, hasTrips = true, person = true 
 function Leg({ trip }) {
   if (!trip) return <span style={link}>Not Entered</span>
   const date = tripDate(trip) ? fmtDay(tripDate(trip)) : ''
-  const time = tripTime(trip) ? formatTime(tripTime(trip)) : ''
+  const time = tripTime(trip) ? withOffset(formatTime(tripTime(trip)), trip.direction === 'in' ? tripDayOffset(trip) : 0) : ''
   const row = { display: 'flex', alignItems: 'center', columnGap: 4, rowGap: 0, minWidth: 0, flexWrap: 'wrap' } // wraps rather than cutting a time or date off
   // times and dates never break in the middle: each stays on one line and the line wraps between them
   const parts = (list) => list.filter(Boolean).map((p, i, all) => <span key={p} style={{ whiteSpace: 'nowrap' }}>{p}{i < all.length - 1 ? ' ·' : ''}</span>)
@@ -92,7 +93,7 @@ function LegCell({ trip }) {
   )
 }
 
-export default function TravelersTab({ eventId, data, canEdit, undoable, reload, modalRequest, onModalHandled, onImport }) {
+export default function TravelersTab({ eventId, event, data, canEdit, undoable, reload, modalRequest, onModalHandled, onImport }) {
   const { assignments, trips, staffList, travelers, rooms, legs, rentals, suggest, mileageRate, receipts } = data
   const receiptsOf = (tripId) => receipts.filter(r => r.trip_id === tripId)
   const [dir, setDir] = useState('both')
@@ -227,21 +228,25 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
       <span style={{ ...link, minWidth: 92, flexShrink: 0 }}>{label}</span><span style={{ minWidth: 0 }}>{value}</span>
     </div>
   )
+  const eventDate = (direction) => (direction === 'in' ? event?.load_in_date : event?.load_out_date) || '' // where an empty date picker opens
   const segLine = (s, i, trip) => {
     const carrier = [s.airline, s.flight_number].filter(Boolean).join(' ')
     const from = [s.from_airport, s.depart_time ? formatTime(s.depart_time) : ''].filter(Boolean).join(' ')
-    const to = [s.to_airport, s.arrive_time ? formatTime(s.arrive_time) : ''].filter(Boolean).join(' ')
+    const to = [s.to_airport, s.arrive_time ? withOffset(formatTime(s.arrive_time), dayOffset(s.depart_date, s.arrive_date)) : ''].filter(Boolean).join(' ')
     const route = [from, to].filter(Boolean).join(' → ')
-    const day = s.depart_date ? fmtDay(s.depart_date) : ''
-    const gaps = canEdit && missingInfo(trip).some(m => m.segment === i + 1) ? segmentGaps(s) : []
+    const date = s.depart_date || s.arrive_date
+    const day = date ? fmtDay(date) : ''
+    // an arrival on another day shows as "+1" beside its time; with no time yet, the arrive date is written out
+    const otherDay = !s.arrive_time && s.arrive_date && date !== s.arrive_date ? ` → ${fmtDay(s.arrive_date)}` : ''
+    const incomplete = canEdit && missingInfo(trip).some(m => m.segment === i + 1)
     const action = trip.mode === 'rail' ? 'Add Train Times' : 'Add Flight Times'
     return (
       <div key={s.id || i}>
         <div style={{ display: 'flex', gap: 10, padding: '2px 0', fontSize: FS.body }}>
           <span style={{ ...link, minWidth: 92, flexShrink: 0 }}>{`Segment ${i + 1}`}</span>
-          <span>{[carrier || modeLabel(trip.mode), route].filter(Boolean).join(' · ')}{day ? <span style={link}> · {day}{s.arrive_date && s.arrive_date !== s.depart_date ? ` → ${fmtDay(s.arrive_date)}` : ''}</span> : null}</span>
+          <span>{[carrier || modeLabel(trip.mode), route].filter(Boolean).join(' · ')}{day ? <span style={link}> · {day}{otherDay}</span> : null}</span>
         </div>
-        {gaps.length > 0 && <SegmentTimes action={action} number={i + 1} gaps={gaps} onSave={(values) => run(`${nameOf(trip.staff_id)}: ${trip.mode === 'rail' ? 'Train' : 'Flight'} Times Added`, () => fillSegmentTimes(getSupabase(), trip.id, s.id, values))} />}
+        {incomplete && <SegmentTimes action={action} number={i + 1} segment={s} anchor={eventDate(trip.direction)} onSave={(values) => run(`${nameOf(trip.staff_id)}: ${trip.mode === 'rail' ? 'Train' : 'Flight'} Times Added`, () => fillSegmentTimes(getSupabase(), trip.id, s.id, values))} />}
       </div>
     )
   }
@@ -271,11 +276,12 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
     const saveDates = (patch) => run(`${nameOf(trip.staff_id)}: Dates saved`, () => updateTripDates(getSupabase(), trip.id, patch))
     const when = (label, dateKey, timeKey) => line(label, (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-        <DatePick ariaLabel={`${label} Date`} disabled={!canEdit} value={trip[dateKey]} placeholder="Add Date" onPick={(v) => saveDates({ [dateKey]: v })} />
+        <DatePick ariaLabel={`${label} Date`} disabled={!canEdit} value={trip[dateKey]} placeholder="Add Date" anchor={trip.depart_date || trip.arrive_date || eventDate(trip.direction)} today={false} onPick={(v) => saveDates({ [dateKey]: v })} />
         <span style={{ width: 90 }}>
           <InlineInput ariaLabel={`${label} Time`} disabled={!canEdit} value={trip[timeKey] ? formatTime(trip[timeKey]) : ''} placeholder="Add Time"
             onSave={(text) => { const t = parseTime(text); if (!t.ok) { quickToast('Check the time: use a format like 2:30 PM or 1430.'); reload(); return } saveDates({ [timeKey]: t.value }) }} />
         </span>
+        {dateKey === 'arrive_date' && trip.arrive_time && offsetMark(tripDayOffset(trip)) && <span data-day-offset="">{offsetMark(tripDayOffset(trip))}</span>}
       </span>))
     return (
       <div>
@@ -371,7 +377,7 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
       <div style={{ marginTop: 8, color: 'var(--text-muted-legible)', fontSize: FS.small }}>Click any row to open the full schedule and costs. Names and roles come from the staffing grid. Anyone not on the grid can be added by hand.</div>
 
       {modal && (
-        <TripModal trip={modal.trip} preset={modal.preset} staffList={staffList} trips={trips.filter(isEntered)} suggest={suggest} mileageRate={mileageRate} saving={saving} onSave={save} onClose={() => setModal(null)}
+        <TripModal event={event} trip={modal.trip} preset={modal.preset} staffList={staffList} trips={trips.filter(isEntered)} suggest={suggest} mileageRate={mileageRate} saving={saving} onSave={save} onClose={() => setModal(null)}
           receipts={modal.trip ? receiptsOf(modal.trip.id) : []} onImport={(staffId) => { setModal(null); onImport?.(staffId) }} />
       )}
     </div>

@@ -11,6 +11,7 @@ import MissingWarning from './MissingWarning'
 import { getOrCreateRates, saveRate, setMealProvided } from '@/lib/travel/perDiemData'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { formatTime } from '@/lib/travel/time'
+import { withOffset } from '@/lib/travel/arrival'
 import { TableShell, BodyRow, EmptyRow, TotalRow } from './DataTable'
 import { FS, LINE, SMALL_LABEL, CARD, Check, InlineMoney, fmtDay, personName, money, SectionHead, Empty, StatTile, CARD_PAD, BLOCK_GAP, TILE_FIELD } from './shared'
 
@@ -20,7 +21,7 @@ const LETTER = { breakfast: 'B', lunch: 'L', dinner: 'D' }
 const shortDay = (d) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${+m[1]}/${+m[2]}` : '' }
 // A travel start or end. A time nobody entered is never shown as if it were known.
 const NO_TIME = { event: 'Event Date', no_time: 'No Time' }
-const stamp = (v, source) => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(v || ''); return m ? `${fmtDay(m[1])} · ${NO_TIME[source] || formatTime(m[2])}` : '—' }
+const stamp = (v, source, offset) => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(v || ''); return m ? `${fmtDay(m[1])} · ${NO_TIME[source] || withOffset(formatTime(m[2]), offset)}` : '—' }
 
 export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
   const { assignments, trips, travelers, meals, rates, perDiemSettings, staffList } = data
@@ -66,7 +67,7 @@ export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
   const cols = [
     { key: 'name', label: 'Name', width: 220, wrap: true, render: r => (<div style={{ lineHeight: 1.3 }}><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><b>{nameOf(r.staff_id)}</b><MissingWarning labels={missingFor(r.staff_id)} /></div><div style={{ fontSize: FS.small, ...muted }}>{roleOf(r.staff_id)}</div>{r.estimated && <div data-estimate="" style={{ fontSize: FS.header, fontStyle: 'italic', ...muted }}>{estimateLabel(r)}</div>}</div>) },
     { key: 'start', label: 'Travel Start', width: 165, wrap: true, render: r => stamp(r.start, r.startSource) },
-    { key: 'end', label: 'Travel End', width: 165, wrap: true, render: r => stamp(r.end, r.endSource) },
+    { key: 'end', label: 'Travel End', width: 165, wrap: true, render: r => stamp(r.end, r.endSource, r.endOffset) },
     { key: 'strip', label: 'Day-By-Day', flex: true, min: 300, wrap: true, render: r => (
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {r.days.map(d => (
