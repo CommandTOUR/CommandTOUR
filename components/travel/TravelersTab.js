@@ -6,12 +6,16 @@ import { useMemo, useRef, useState, useEffect } from 'react'
 import { quickToast } from '@/lib/quickToast'
 import { getSupabase } from '@/lib/supabase'
 import { TRIP_STATUS_MENU, TRIP_MODES, statusLabel, modeLabel, isEntered, tripDate, tripTime, tripAirport, showsSegments, showsConfirmation, COST_CATEGORIES,
-  upsertTrip, saveSegments, saveCosts, setTripStatus, setTripMode, updateTripDates, planStatusChange, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
+  tripDayOffset, upsertTrip, saveSegments, fillSegmentTimes, saveCosts, setTripStatus, setTripMode, updateTripDates, planStatusChange, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { runRoomOps } from '@/lib/travel/hotelData'
 import { planUncheckRoom } from '@/lib/travel/rooming'
 import { formatTime, parseTime } from '@/lib/travel/time'
 import { describeTrip } from '@/lib/travelRework'
+import { missingInfo } from '@/lib/travel/missing'
+import { dayOffset, offsetMark, withOffset } from '@/lib/travel/arrival'
+import MissingWarning from './MissingWarning'
+import SegmentTimes from './SegmentTimes'
 import TripModal from './TripModal'
 import ReceiptLinks from './ReceiptLinks'
 import { TableShell, BodyRow, GroupRow, ExpandRow, EmptyRow } from './DataTable'
@@ -52,7 +56,7 @@ function StatusMenu({ canEdit, onChange, status, hasTrips = true, person = true 
 function Leg({ trip }) {
   if (!trip) return <span style={link}>Not Entered</span>
   const date = tripDate(trip) ? fmtDay(tripDate(trip)) : ''
-  const time = tripTime(trip) ? formatTime(tripTime(trip)) : ''
+  const time = tripTime(trip) ? withOffset(formatTime(tripTime(trip)), trip.direction === 'in' ? tripDayOffset(trip) : 0) : ''
   const row = { display: 'flex', alignItems: 'center', columnGap: 4, rowGap: 0, minWidth: 0, flexWrap: 'wrap' } // wraps rather than cutting a time or date off
   // times and dates never break in the middle: each stays on one line and the line wraps between them
   const parts = (list) => list.filter(Boolean).map((p, i, all) => <span key={p} style={{ whiteSpace: 'nowrap' }}>{p}{i < all.length - 1 ? ' ·' : ''}</span>)
@@ -77,7 +81,19 @@ function Leg({ trip }) {
   )
 }
 
-export default function TravelersTab({ eventId, data, canEdit, undoable, reload, modalRequest, onModalHandled, onImport }) {
+// A trip in the Inbound or Outbound column: the leg, followed by the warning triangle when something is missing
+function LegCell({ trip }) {
+  const missing = missingInfo(trip)
+  if (!missing.length) return <Leg trip={trip} />
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+      <div style={{ minWidth: 0 }}><Leg trip={trip} /></div>
+      <MissingWarning labels={missing.map(m => m.label)} />
+    </div>
+  )
+}
+
+export default function TravelersTab({ eventId, event, data, canEdit, undoable, reload, modalRequest, onModalHandled, onImport }) {
   const { assignments, trips, staffList, travelers, rooms, legs, rentals, suggest, mileageRate, receipts } = data
   const receiptsOf = (tripId) => receipts.filter(r => r.trip_id === tripId)
   const [dir, setDir] = useState('both')
@@ -119,10 +135,12 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
     return base
   }, [persons])
   const counts = useMemo(() => Object.fromEntries(filters.map(f => [f.key, persons.filter(p => !p.tbd && p.status === f.key).length])), [persons, filters])
+  // incomplete = a trip in a column that is showing has something missing, so every row the filter keeps has a warning in view
+  const incomplete = useMemo(() => new Set(persons.filter(p => !p.tbd && [dir !== 'out' && p.inT, dir !== 'in' && p.outT].some(t => t && missingInfo(t).length)).map(p => p.key)), [persons, dir])
 
   const groups = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const visible = persons.filter(p => (!filter || (!p.tbd && p.status === filter)) && (!q || [p.role, p.tbd ? 'tbd' : personName(p.staff), ...p.list.flatMap(t => [t.confirmation, ...t.segments.map(s => `${s.airline || ''} ${s.flight_number || ''}`)])].filter(Boolean).join(' ').toLowerCase().includes(q)))
+    const visible = persons.filter(p => (!filter || (filter === 'missing' ? incomplete.has(p.key) : !p.tbd && p.status === filter)) && (!q || [p.role, p.tbd ? 'tbd' : personName(p.staff), ...p.list.flatMap(t => [t.confirmation, ...t.segments.map(s => `${s.airline || ''} ${s.flight_number || ''}`)])].filter(Boolean).join(' ').toLowerCase().includes(q)))
     const by = {}
     for (const p of visible) (by[p.dept] ||= { dept: p.dept, order: p.deptOrder, rows: [] }).rows.push(p)
     const lead = (p) => p.inT || p.outT
@@ -133,11 +151,13 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
       return (tripDate(ka) || '9999').localeCompare(tripDate(kb) || '9999') || flyerRank(ka) - flyerRank(kb) || (tripTime(ka) || '99').localeCompare(tripTime(kb) || '99') || a.posOrder - b.posOrder
     })
     return Object.values(by).sort((a, b) => a.order - b.order)
-  }, [persons, filter, search])
+  }, [persons, filter, search, incomplete])
 
   const run = async (message, fn) => {
-    try { await undoable(message, [eventId], fn) } catch (e) { console.error(e); quickToast(`Could not save: ${e.message}`) }
-    reload()
+    let ok = true
+    try { await undoable(message, [eventId], fn) } catch (e) { ok = false; console.error(e); quickToast(`Could not save: ${e.message}`) }
+    await reload()
+    return ok
   }
   const setStatuses = (p, status) => {
     const plan = planStatusChange(trips.filter(t => t.staff_id === p.staff_id), status)
@@ -193,8 +213,8 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
     { key: 'name', label: 'Name', width: 180, wide: 200, xwide: 220, wrap: true, render: p => (p.tbd ? <span style={{ ...link, fontStyle: 'italic', fontWeight: 600 }}>TBD</span> : <b>{personName(p.staff)}</b>) },
     { key: 'mode', label: 'Mode', width: 60, wide: 70, xwide: 80, render: p => <ModeIcons toMode={p.inT?.mode} fromMode={p.outT?.mode} /> },
     { key: 'status', label: 'Status', width: 150, wide: 158, xwide: 168, render: p => <div onClick={e => e.stopPropagation()}><StatusMenu canEdit={canEdit} person={!p.tbd} hasTrips={p.list.length > 0} status={p.status} onChange={(st) => setStatuses(p, st)} /></div> },
-    ...(showIn ? [{ key: 'in', label: 'Inbound · Final Arrival', flex: true, min: 150, wrap: true, render: p => <Leg trip={p.inT} /> }] : []),
-    ...(showOut ? [{ key: 'out', label: 'Outbound · First Departure', flex: true, min: 150, wrap: true, render: p => <Leg trip={p.outT} /> }] : []),
+    ...(showIn ? [{ key: 'in', label: 'Inbound · Final Arrival', flex: true, min: 150, wrap: true, render: p => <LegCell trip={p.inT} /> }] : []),
+    ...(showOut ? [{ key: 'out', label: 'Outbound · First Departure', flex: true, min: 150, wrap: true, render: p => <LegCell trip={p.outT} /> }] : []),
     { key: 'room', label: 'Room', width: 54, wide: 62, xwide: 70, align: 'center', render: box('needs_room', 'Room') },
     { key: 'perdiem', label: 'Per Diem', width: 60, wide: 68, xwide: 80, align: 'center', render: box('per_diem_eligible', 'Per Diem') },
     { key: 'rental', label: 'Rental', width: 64, wide: 72, xwide: 80, align: 'center', render: box('needs_rental', 'Rental') },
@@ -208,16 +228,25 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
       <span style={{ ...link, minWidth: 92, flexShrink: 0 }}>{label}</span><span style={{ minWidth: 0 }}>{value}</span>
     </div>
   )
+  const eventDate = (direction) => (direction === 'in' ? event?.load_in_date : event?.load_out_date) || '' // where an empty date picker opens
   const segLine = (s, i, trip) => {
     const carrier = [s.airline, s.flight_number].filter(Boolean).join(' ')
     const from = [s.from_airport, s.depart_time ? formatTime(s.depart_time) : ''].filter(Boolean).join(' ')
-    const to = [s.to_airport, s.arrive_time ? formatTime(s.arrive_time) : ''].filter(Boolean).join(' ')
+    const to = [s.to_airport, s.arrive_time ? withOffset(formatTime(s.arrive_time), dayOffset(s.depart_date, s.arrive_date)) : ''].filter(Boolean).join(' ')
     const route = [from, to].filter(Boolean).join(' → ')
-    const day = s.depart_date ? fmtDay(s.depart_date) : ''
+    const date = s.depart_date || s.arrive_date
+    const day = date ? fmtDay(date) : ''
+    // an arrival on another day shows as "+1" beside its time; with no time yet, the arrive date is written out
+    const otherDay = !s.arrive_time && s.arrive_date && date !== s.arrive_date ? ` → ${fmtDay(s.arrive_date)}` : ''
+    const incomplete = canEdit && missingInfo(trip).some(m => m.segment === i + 1)
+    const action = trip.mode === 'rail' ? 'Add Train Times' : 'Add Flight Times'
     return (
-      <div key={s.id || i} style={{ display: 'flex', gap: 10, padding: '2px 0', fontSize: FS.body }}>
-        <span style={{ ...link, minWidth: 92, flexShrink: 0 }}>{`Segment ${i + 1}`}</span>
-        <span>{[carrier || modeLabel(trip.mode), route].filter(Boolean).join(' · ')}{day ? <span style={link}> · {day}{s.arrive_date && s.arrive_date !== s.depart_date ? ` → ${fmtDay(s.arrive_date)}` : ''}</span> : null}</span>
+      <div key={s.id || i}>
+        <div style={{ display: 'flex', gap: 10, padding: '2px 0', fontSize: FS.body }}>
+          <span style={{ ...link, minWidth: 92, flexShrink: 0 }}>{`Segment ${i + 1}`}</span>
+          <span>{[carrier || modeLabel(trip.mode), route].filter(Boolean).join(' · ')}{day ? <span style={link}> · {day}{otherDay}</span> : null}</span>
+        </div>
+        {incomplete && <SegmentTimes action={action} number={i + 1} segment={s} anchor={eventDate(trip.direction)} onSave={(values) => run(`${nameOf(trip.staff_id)}: ${trip.mode === 'rail' ? 'Train' : 'Flight'} Times Added`, () => fillSegmentTimes(getSupabase(), trip.id, s.id, values))} />}
       </div>
     )
   }
@@ -247,11 +276,12 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
     const saveDates = (patch) => run(`${nameOf(trip.staff_id)}: Dates saved`, () => updateTripDates(getSupabase(), trip.id, patch))
     const when = (label, dateKey, timeKey) => line(label, (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-        <DatePick ariaLabel={`${label} Date`} disabled={!canEdit} value={trip[dateKey]} placeholder="Add Date" onPick={(v) => saveDates({ [dateKey]: v })} />
+        <DatePick ariaLabel={`${label} Date`} disabled={!canEdit} value={trip[dateKey]} placeholder="Add Date" anchor={trip.depart_date || trip.arrive_date || eventDate(trip.direction)} today={false} onPick={(v) => saveDates({ [dateKey]: v })} />
         <span style={{ width: 90 }}>
           <InlineInput ariaLabel={`${label} Time`} disabled={!canEdit} value={trip[timeKey] ? formatTime(trip[timeKey]) : ''} placeholder="Add Time"
             onSave={(text) => { const t = parseTime(text); if (!t.ok) { quickToast('Check the time: use a format like 2:30 PM or 1430.'); reload(); return } saveDates({ [timeKey]: t.value }) }} />
         </span>
+        {dateKey === 'arrive_date' && trip.arrive_time && offsetMark(tripDayOffset(trip)) && <span data-day-offset="">{offsetMark(tripDayOffset(trip))}</span>}
       </span>))
     return (
       <div>
@@ -316,12 +346,13 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
         <span style={{ width: 12 }} />
         <Pill selected={!filter} onClick={() => setFilter(null)}>All</Pill>
         {filters.map(f => <Pill key={f.key} tone={STATUS_TONE[f.key]} selected={filter === f.key} onClick={() => setFilter(filter === f.key ? null : f.key)}>{f.label} · {counts[f.key]}</Pill>)}
+        <Pill tone="yellow" selected={filter === 'missing'} onClick={() => setFilter(filter === 'missing' ? null : 'missing')}>Missing Info · {incomplete.size}</Pill>
         <span style={{ flex: 1 }} />
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search Name, Role, Flight, Confirmation" style={{ fontFamily: 'inherit', fontSize: FS.body, border: `1px solid ${LINE}`, borderRadius: 6, padding: '5px 12px', height: 28, boxSizing: 'border-box', minWidth: 260, background: 'var(--surface-card)', color: 'var(--text-primary)', outline: 'none' }} />
       </div>
 
       <TableShell cols={cols}>
-        {groups.length === 0 && <EmptyRow cols={cols}>{persons.length ? <Empty title="No Travelers Match" hint="Change the filter or the search." /> : <Empty title="No One Assigned Yet" hint="Assign people on the staffing grid, or add a traveler." />}</EmptyRow>}
+        {groups.length === 0 && <EmptyRow cols={cols}>{filter === 'missing' && !incomplete.size ? <Empty title="Nothing Is Missing" hint="Every trip has the details it needs." /> : persons.length ? <Empty title="No Travelers Match" hint="Change the filter or the search." /> : <Empty title="No One Assigned Yet" hint="Assign people on the staffing grid, or add a traveler." />}</EmptyRow>}
         {groups.map(g => (
           <FragmentWith key={g.dept}>
             <GroupRow cols={cols}>{g.dept}</GroupRow>
@@ -346,7 +377,7 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
       <div style={{ marginTop: 8, color: 'var(--text-muted-legible)', fontSize: FS.small }}>Click any row to open the full schedule and costs. Names and roles come from the staffing grid. Anyone not on the grid can be added by hand.</div>
 
       {modal && (
-        <TripModal trip={modal.trip} preset={modal.preset} staffList={staffList} trips={trips.filter(isEntered)} suggest={suggest} mileageRate={mileageRate} saving={saving} onSave={save} onClose={() => setModal(null)}
+        <TripModal event={event} trip={modal.trip} preset={modal.preset} staffList={staffList} trips={trips.filter(isEntered)} suggest={suggest} mileageRate={mileageRate} saving={saving} onSave={save} onClose={() => setModal(null)}
           receipts={modal.trip ? receiptsOf(modal.trip.id) : []} onImport={(staffId) => { setModal(null); onImport?.(staffId) }} />
       )}
     </div>

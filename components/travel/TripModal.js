@@ -9,8 +9,11 @@ import { mileageAmount } from '@/lib/travel/costs'
 import MoneyInput, { formatMoneyInput } from '@/components/MoneyInput'
 import { loadTravelerPrefs } from '@/lib/travel/prefs'
 import { parseTime, formatTime } from '@/lib/travel/time'
+import { addDays, dayOffset, arrivesEarlier, moveDeparture, withArrivalDate } from '@/lib/travel/arrival'
+import { DatePick } from './cells'
+import { ArrivesMenu, EarlierHint } from './Arrival'
 import { Z_POPUP } from '@/components/staffing/shared'
-import { FS, personName, FONT, LINE, SMALL_LABEL, INPUT, BTN, BTN_P, BTN_S } from './shared'
+import { FS, personName, FONT, LINE, SMALL_LABEL, INPUT, BTN, BTN_P, BTN_S, LOCAL_TIME_HINT, fmtDay } from './shared'
 import ReceiptLinks from './ReceiptLinks'
 
 const blankSegment = (mode, airline = '') => ({ mode: segmentModeFor(mode), airline, flight_number: '', from_airport: '', to_airport: '', depart_date: '', depart_time: '', arrive_date: '', arrive_time: '' })
@@ -33,6 +36,15 @@ const Who = ({ label, value }) => (
   </div>
 )
 
+// A trip date: blank until picked, in a box like the other fields. Its calendar opens on the anchor date, never defaulting to today.
+function DateField({ value, onChange, anchor, label }) {
+  return (
+    <div style={{ ...INPUT, padding: 0, display: 'flex' }}>
+      <DatePick ariaLabel={label} value={value} onPick={onChange} anchor={anchor} today={false} placeholder="Pick Date" style={{ flex: 1, padding: '8px 10px', borderBottom: 0 }} />
+    </div>
+  )
+}
+
 // "2:30p", "1430" ... accepted; shown as "2:30 PM" once you leave the field; stored as HH:MM
 function TimeField({ value, onChange, onInvalid, onEnter }) {
   const [text, setText] = useState(value ? formatTime(value) : '')
@@ -51,7 +63,7 @@ function TimeField({ value, onChange, onInvalid, onEnter }) {
 //   preset   { staffId, direction, role } when adding from a row
 //   trips    entered trips for the event (to stop a second trip in the same direction for one person)
 //   suggest  { airlines, airports } already used on other trips
-export default function TripModal({ trip, preset, staffList, trips, suggest, mileageRate = 0, saving, onSave, onClose, receipts = [], onImport }) {
+export default function TripModal({ event, trip, preset, staffList, trips, suggest, mileageRate = 0, saving, onSave, onClose, receipts = [], onImport }) {
   const editing = !!trip
   const [staffId, setStaffId] = useState(trip?.staff_id || preset?.staffId || '')
   const [direction, setDirection] = useState(trip?.direction || preset?.direction || 'in')
@@ -131,6 +143,11 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
   }
   const setCost = (i, patch) => setCosts(prev => prev.map((c, j) => (j === i ? { ...c, ...patch } : c)))
   const setSeg = (i, k, v) => setSegments(prev => prev.map((s, j) => (j === i ? { ...s, [k]: v } : s)))
+  const departOn = (i, date) => setSegments(prev => prev.map((s, j) => (j === i ? moveDeparture(s, date) : s)))
+  const arrivesAfter = (i, days) => setSegments(prev => prev.map((s, j) => (j === i ? { ...s, arrive_date: addDays(s.depart_date, days) } : s)))
+  // where an empty date picker opens: next to the flight before it, else the event
+  const eventDate = (direction === 'in' ? event?.load_in_date : event?.load_out_date) || ''
+  const anchorFor = (i) => segments[i].arrive_date || segments[i - 1]?.arrive_date || segments[i - 1]?.depart_date || eventDate
 
   const submit = () => {
     setError('')
@@ -138,7 +155,7 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
     if (duplicate) { setError('This person already has a trip in this direction. Edit that trip instead.'); return }
     if (badTimes > 0) { setError('Check the times: use a format like 2:30 PM or 1430.'); return }
     // null leaves saved segments alone (a mode without segments must not delete them unless that was agreed to)
-    const kept = legs ? segments.filter(segmentHasData) : (dropSegments || !editing ? [] : null)
+    const kept = legs ? segments.filter(segmentHasData).map(withArrivalDate) : (dropSegments || !editing ? [] : null)
     const keptCosts = costs.filter(c => String(c.estimated).trim() || String(c.actual).trim() || String(c.note).trim())
     const hasDetail = (kept ? kept.length > 0 : !!trip?.segments?.length) || (confirmable && confirmation.trim()) || notes.trim() || keptCosts.length > 0 || mode !== 'flying' || (!legs && (dates.depart_date || dates.arrive_date))
     if (status === 'hold' && !hasDetail) { setError('Enter a segment, a confirmation or notes, or set a status to save this trip.'); return }
@@ -207,14 +224,18 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
                       {segments.length > 1 && <button type="button" tabIndex={-1} onClick={() => setSegments(prev => prev.filter((_, j) => j !== i))} style={{ ...BTN_S, color: 'var(--color-danger)', borderColor: 'var(--color-danger)' }}>Remove</button>}
                     </div>
                   <div style={{ display: 'flex', gap: 10 }}>
-                    <Fld label="Depart Date"><input type="date" style={INPUT} value={s.depart_date} onChange={e => setSeg(i, 'depart_date', e.target.value)} /></Fld>
+                    <Fld label="Depart Date"><DateField label={`Depart Date For Segment ${i + 1}`} value={s.depart_date} onChange={v => departOn(i, v)} anchor={anchorFor(i)} /></Fld>
                     <Fld label="Depart Time"><TimeField value={s.depart_time} onChange={v => setSeg(i, 'depart_time', v)} onInvalid={trackBad} /></Fld>
-                    <Fld label="Arrive Date"><input type="date" style={INPUT} value={s.arrive_date} onChange={e => setSeg(i, 'arrive_date', e.target.value)} /></Fld>
                     <Fld label="Arrive Time"><TimeField value={s.arrive_time} onChange={v => setSeg(i, 'arrive_time', v)} onInvalid={trackBad} /></Fld>
+                    <Fld label="Arrives">
+                      <ArrivesMenu ariaLabel={`Arrives For Segment ${i + 1}`} value={dayOffset(s.depart_date, s.arrive_date) ?? 0} disabled={!s.depart_date} onChange={v => arrivesAfter(i, v)} style={INPUT} />
+                      <div data-arrive-date="" style={{ fontSize: FS.small, color: 'var(--text-muted-legible)', marginTop: 3 }}>{s.arrive_date ? fmtDay(s.arrive_date) : s.depart_date ? (s.arrive_time ? fmtDay(s.depart_date) : 'Dated With The Arrival Time') : 'Pick The Depart Date First'}</div>
+                    </Fld>
                   </div>
+                  {s.depart_date && arrivesEarlier(s.depart_time, s.arrive_time, dayOffset(s.depart_date, s.arrive_date)) && <EarlierHint onAddDay={() => arrivesAfter(i, 1)} />}
                 </div>
               ))}
-              <div style={{ fontSize: FS.small, color: 'var(--text-muted-legible)' }}>Times are local to each airport, as printed on the itinerary.</div>
+              <div style={{ fontSize: FS.small, color: 'var(--text-muted-legible)' }}>{LOCAL_TIME_HINT}</div>
             </div>
           )}
 
@@ -222,9 +243,9 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
             <div>
               <div style={{ ...SMALL_LABEL, marginBottom: 8 }}>Dates (Optional)</div>
               <div style={{ display: 'flex', gap: 10, marginBottom: 8 }}>
-                <Fld label="Depart Date"><input type="date" style={INPUT} value={dates.depart_date} onChange={e => setDate('depart_date', e.target.value)} /></Fld>
+                <Fld label="Depart Date"><DateField label="Depart Date" value={dates.depart_date} onChange={v => setDate('depart_date', v)} anchor={dates.arrive_date || eventDate} /></Fld>
                 <Fld label="Depart Time"><TimeField value={dates.depart_time} onChange={v => setDate('depart_time', v)} onInvalid={trackBad} /></Fld>
-                <Fld label="Arrive Date"><input type="date" style={INPUT} value={dates.arrive_date} onChange={e => setDate('arrive_date', e.target.value)} /></Fld>
+                <Fld label="Arrive Date"><DateField label="Arrive Date" value={dates.arrive_date} onChange={v => setDate('arrive_date', v)} anchor={dates.depart_date || eventDate} /></Fld>
                 <Fld label="Arrive Time"><TimeField value={dates.arrive_time} onChange={v => setDate('arrive_time', v)} onInvalid={trackBad} /></Fld>
               </div>
               <div style={{ fontSize: FS.small, color: 'var(--text-muted-legible)' }}>Times are local, as entered.</div>

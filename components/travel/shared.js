@@ -18,6 +18,8 @@ export const BTN_S = { ...BTN, padding: '5px 10px', fontSize: FS.small }
 export const BTN_XS = { ...BTN_S, padding: '2px 8px' } // inside a row or a group header
 // A text-style action (Edit, Clear, Add Rider)
 export const LINK_BTN = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: FS.small, fontWeight: 600, color: 'var(--color-info)' }
+// Shown wherever flight and train times are typed
+export const LOCAL_TIME_HINT = 'Times are local to each airport, as printed on the itinerary.'
 // Spacing shared by every tab: padding inside a card, and the gap between blocks
 export const CARD_PAD = '10px 12px'
 export const BLOCK_GAP = 12

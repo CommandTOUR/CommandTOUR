@@ -88,7 +88,7 @@ export default function TravelWorkspace({ eventId, event }) {
       {error && <div role="alert" style={{ fontSize: FS.body, color: 'var(--color-danger)', marginBottom: 8 }}>{error}</div>}
       {loading ? <div style={{ fontSize: FS.body, color: 'var(--text-muted-legible)' }}>Loading…</div> : (
         <>
-          {tab === 'travelers' && <TravelersTab eventId={eventId} data={data} canEdit={canEdit} undoable={undoable} reload={reload} modalRequest={modalRequest} onModalHandled={() => setModalRequest(0)} onImport={(staffId) => setImporting({ staffId })} />}
+          {tab === 'travelers' && <TravelersTab eventId={eventId} event={event} data={data} canEdit={canEdit} undoable={undoable} reload={reload} modalRequest={modalRequest} onModalHandled={() => setModalRequest(0)} onImport={(staffId) => setImporting({ staffId })} />}
           {tab === 'ground' && <GroundTab eventId={eventId} data={data} canEdit={canEdit} reload={reload} undoable={undoable} />}
           {tab === 'hotel' && <HotelTab eventId={eventId} event={event} data={data} canEdit={canEdit} reload={reload} undoable={undoable} />}
           {tab === 'costs' && event && <CostsTab eventId={eventId} event={event} data={data} canEdit={canEdit} reload={reload} openTab={setTab} />}
