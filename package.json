@@ -7,9 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test lib/travel/travelRules.test.js"
+    "test": "node --test lib/travel/travelRules.test.js lib/travel/importing/importing.test.js lib/travel/importing/batch.test.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",

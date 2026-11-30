@@ -1,0 +1,14 @@
+{
+  "document_type": "receipt",
+  "trip_type": null,
+  "confirmation": null,
+  "total_fare": 289.4,
+  "currency": "USD",
+  "passengers": [
+    {
+      "name": "Casey Morgan",
+      "fare": null
+    }
+  ],
+  "trips": []
+}

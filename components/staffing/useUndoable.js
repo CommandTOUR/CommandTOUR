@@ -17,7 +17,8 @@ export default function useUndoable({ tourIdsFor, onUndone, onMessage }) {
   const [toasts, setToasts] = useState([])
   const seq = useRef(0)
 
-  const undoable = async (message, eventIds, fn) => {
+  //   onUndo() runs after this particular change has been undone
+  const undoable = async (message, eventIds, fn, onUndo) => {
     const sb = getSupabase()
     const evIds = [...new Set(eventIds.filter(Boolean))]
     const tourIds = [...new Set((tourIdsFor ? tourIdsFor(evIds) : []).filter(Boolean))]
@@ -30,7 +31,7 @@ export default function useUndoable({ tourIdsFor, onUndone, onMessage }) {
       const ops = diffSnapshots(before, after)
       if (!ops.empty) {
         const id = ++seq.current
-        setToasts(prev => [...prev, { id, message, ops }])
+        setToasts(prev => [...prev, { id, message, ops, onUndo }])
         setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 5000)
       }
     } catch (e) { console.error('undo snapshot failed:', e) }
@@ -40,7 +41,7 @@ export default function useUndoable({ tourIdsFor, onUndone, onMessage }) {
   const runUndo = async (t) => {
     setToasts(prev => prev.filter(x => x.id !== t.id))
     const res = await applyUndo(getSupabase(), t.ops)
-    if (res.ok) onMessage?.('Undone')
+    if (res.ok) { onMessage?.('Undone'); t.onUndo?.() }
     else quickToast(res.reason)
     onUndone?.()
   }

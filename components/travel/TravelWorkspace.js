@@ -10,12 +10,13 @@ import { setTravelerFlag } from '@/lib/travel/travelers'
 import { getSupabase } from '@/lib/supabase'
 import useUndoable from '@/components/staffing/useUndoable'
 import TravelersTab from './TravelersTab'
+import ImportModal from './ImportModal'
 import GroundTab from './GroundTab'
 import HotelTab from './HotelTab'
 import PerDiemTab from './PerDiemTab'
 import CostsTab from './CostsTab'
 import useTravelData from './useTravelData'
-import { FS, LINE, BTN_P } from './shared'
+import { FS, LINE, BTN_P, BTN, personName } from './shared'
 
 export default function TravelWorkspace({ eventId, event }) {
   const { role } = useProfile()
@@ -24,6 +25,7 @@ export default function TravelWorkspace({ eventId, event }) {
   const [tab, setTab] = useState('travelers')
   const [toast, setToast] = useState('')
   const [modalRequest, setModalRequest] = useState(0)
+  const [importing, setImporting] = useState(null) // { staffId | null } while Import Itinerary is open
   const { data, loading, error, reload } = useTravelData(eventId)
 
   const { undoable, toastElement } = useUndoable({
@@ -75,19 +77,25 @@ export default function TravelWorkspace({ eventId, event }) {
               style={{ padding: '9px 16px', fontSize: FS.tab, fontWeight: 600, cursor: 'pointer', marginBottom: -1, color: tab === t.key ? 'var(--color-info)' : 'var(--text-muted-legible)', borderBottom: `3px solid ${tab === t.key ? 'var(--color-info)' : 'transparent'}` }}>{t.label}</div>
           ))}
         </div>
-        {tab === 'travelers' && canEdit && <button type="button" onClick={() => setModalRequest(n => n + 1)} style={BTN_P}>+ Add Traveler</button>}
+        {tab === 'travelers' && canEdit && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" disabled={loading} onClick={() => setImporting({ staffId: null })} style={BTN}>Import Itinerary</button>
+            <button type="button" onClick={() => setModalRequest(n => n + 1)} style={BTN_P}>+ Add Traveler</button>
+          </div>
+        )}
       </div>
 
       {error && <div role="alert" style={{ fontSize: FS.body, color: 'var(--color-danger)', marginBottom: 8 }}>{error}</div>}
       {loading ? <div style={{ fontSize: FS.body, color: 'var(--text-muted-legible)' }}>Loading…</div> : (
         <>
-          {tab === 'travelers' && <TravelersTab eventId={eventId} data={data} canEdit={canEdit} undoable={undoable} reload={reload} modalRequest={modalRequest} onModalHandled={() => setModalRequest(0)} />}
+          {tab === 'travelers' && <TravelersTab eventId={eventId} data={data} canEdit={canEdit} undoable={undoable} reload={reload} modalRequest={modalRequest} onModalHandled={() => setModalRequest(0)} onImport={(staffId) => setImporting({ staffId })} />}
           {tab === 'ground' && <GroundTab eventId={eventId} data={data} canEdit={canEdit} reload={reload} undoable={undoable} />}
           {tab === 'hotel' && <HotelTab eventId={eventId} event={event} data={data} canEdit={canEdit} reload={reload} undoable={undoable} />}
           {tab === 'costs' && event && <CostsTab eventId={eventId} event={event} data={data} canEdit={canEdit} reload={reload} openTab={setTab} />}
           {tab === 'perdiem' && event && <PerDiemTab eventId={eventId} event={event} data={data} canEdit={canEdit} reload={reload} />}
         </>
       )}
+      {importing && event && <ImportModal eventId={eventId} event={event} data={data} preselectedStaffId={importing.staffId} undoable={undoable} reload={reload} onClose={() => setImporting(null)} />}
       {toastElement}
       {toast && <div style={{ position: 'fixed', bottom: 80, left: '50%', transform: 'translateX(-50%)', zIndex: 100000, background: '#33FF99', color: '#0a1628', borderRadius: 10, padding: '10px 20px', fontSize: FS.body, fontWeight: 600, boxShadow: '0 4px 20px rgba(0,0,0,0.4)', whiteSpace: 'nowrap' }}>✓ {toast}</div>}
     </div>

@@ -4,6 +4,7 @@ import SideNav from '../components/SideNav'
 import { NavProvider } from '../context/NavContext'
 import { ProfileProvider } from '../lib/auth/profile'
 import AccessGate from '../components/AccessGate'
+import ReceiptSweeper from '../components/travel/ReceiptSweeper'
 
 const dmSans = DM_Sans({
   subsets: ['latin'],
@@ -29,6 +30,7 @@ export default function RootLayout({ children }) {
         <NavProvider>
         <ProfileProvider>
         <AccessGate>
+        <ReceiptSweeper />
         <div style={{
           display: 'flex',
           gap: 10,

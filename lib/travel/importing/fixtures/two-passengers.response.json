@@ -1,0 +1,53 @@
+{
+  "document_type": "itinerary",
+  "trip_type": "round_trip",
+  "confirmation": "H4TW9Q",
+  "total_fare": 884.2,
+  "currency": "USD",
+  "passengers": [
+    {
+      "name": "HART/RILEY",
+      "fare": null
+    },
+    {
+      "name": "OKAFOR/SAMUEL",
+      "fare": null
+    }
+  ],
+  "trips": [
+    {
+      "mode": "flying",
+      "passenger_names": [],
+      "segments": [
+        {
+          "airline": "United Airlines",
+          "flight_number": "4471",
+          "from_airport": "DEN",
+          "to_airport": "TUL",
+          "depart_date": "2027-01-04",
+          "depart_time": "08:05",
+          "arrive_date": "2027-01-04",
+          "arrive_time": "11:02",
+          "confirmation": null
+        }
+      ]
+    },
+    {
+      "mode": "flying",
+      "passenger_names": [],
+      "segments": [
+        {
+          "airline": "United Airlines",
+          "flight_number": "5880",
+          "from_airport": "TUL",
+          "to_airport": "DEN",
+          "depart_date": "2027-01-11",
+          "depart_time": "12:30",
+          "arrive_date": "2027-01-11",
+          "arrive_time": "13:41",
+          "confirmation": null
+        }
+      ]
+    }
+  ]
+}
