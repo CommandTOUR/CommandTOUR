@@ -10,7 +10,7 @@ import MoneyInput, { formatMoneyInput } from '@/components/MoneyInput'
 import { loadTravelerPrefs } from '@/lib/travel/prefs'
 import { parseTime, formatTime } from '@/lib/travel/time'
 import { Z_POPUP } from '@/components/staffing/shared'
-import { FS, personName, FONT, LINE, SMALL_LABEL, INPUT, BTN, BTN_P, BTN_S } from './shared'
+import { FS, personName, FONT, LINE, SMALL_LABEL, INPUT, BTN, BTN_P, BTN_S, LOCAL_TIME_HINT } from './shared'
 import ReceiptLinks from './ReceiptLinks'
 
 const blankSegment = (mode, airline = '') => ({ mode: segmentModeFor(mode), airline, flight_number: '', from_airport: '', to_airport: '', depart_date: '', depart_time: '', arrive_date: '', arrive_time: '' })
@@ -214,7 +214,7 @@ export default function TripModal({ trip, preset, staffList, trips, suggest, mil
                   </div>
                 </div>
               ))}
-              <div style={{ fontSize: FS.small, color: 'var(--text-muted-legible)' }}>Times are local to each airport, as printed on the itinerary.</div>
+              <div style={{ fontSize: FS.small, color: 'var(--text-muted-legible)' }}>{LOCAL_TIME_HINT}</div>
             </div>
           )}
 

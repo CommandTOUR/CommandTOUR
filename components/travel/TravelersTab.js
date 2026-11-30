@@ -6,12 +6,15 @@ import { useMemo, useRef, useState, useEffect } from 'react'
 import { quickToast } from '@/lib/quickToast'
 import { getSupabase } from '@/lib/supabase'
 import { TRIP_STATUS_MENU, TRIP_MODES, statusLabel, modeLabel, isEntered, tripDate, tripTime, tripAirport, showsSegments, showsConfirmation, COST_CATEGORIES,
-  upsertTrip, saveSegments, saveCosts, setTripStatus, setTripMode, updateTripDates, planStatusChange, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
+  upsertTrip, saveSegments, fillSegmentTimes, saveCosts, setTripStatus, setTripMode, updateTripDates, planStatusChange, deleteTrip, resolveRework, copyToReturnTrip } from '@/lib/travel/trips'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { runRoomOps } from '@/lib/travel/hotelData'
 import { planUncheckRoom } from '@/lib/travel/rooming'
 import { formatTime, parseTime } from '@/lib/travel/time'
 import { describeTrip } from '@/lib/travelRework'
+import { missingInfo, segmentGaps } from '@/lib/travel/missing'
+import MissingWarning from './MissingWarning'
+import SegmentTimes from './SegmentTimes'
 import TripModal from './TripModal'
 import ReceiptLinks from './ReceiptLinks'
 import { TableShell, BodyRow, GroupRow, ExpandRow, EmptyRow } from './DataTable'
@@ -77,6 +80,18 @@ function Leg({ trip }) {
   )
 }
 
+// A trip in the Inbound or Outbound column: the leg, followed by the warning triangle when something is missing
+function LegCell({ trip }) {
+  const missing = missingInfo(trip)
+  if (!missing.length) return <Leg trip={trip} />
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+      <div style={{ minWidth: 0 }}><Leg trip={trip} /></div>
+      <MissingWarning labels={missing.map(m => m.label)} />
+    </div>
+  )
+}
+
 export default function TravelersTab({ eventId, data, canEdit, undoable, reload, modalRequest, onModalHandled, onImport }) {
   const { assignments, trips, staffList, travelers, rooms, legs, rentals, suggest, mileageRate, receipts } = data
   const receiptsOf = (tripId) => receipts.filter(r => r.trip_id === tripId)
@@ -119,10 +134,12 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
     return base
   }, [persons])
   const counts = useMemo(() => Object.fromEntries(filters.map(f => [f.key, persons.filter(p => !p.tbd && p.status === f.key).length])), [persons, filters])
+  // incomplete = a trip in a column that is showing has something missing, so every row the filter keeps has a warning in view
+  const incomplete = useMemo(() => new Set(persons.filter(p => !p.tbd && [dir !== 'out' && p.inT, dir !== 'in' && p.outT].some(t => t && missingInfo(t).length)).map(p => p.key)), [persons, dir])
 
   const groups = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const visible = persons.filter(p => (!filter || (!p.tbd && p.status === filter)) && (!q || [p.role, p.tbd ? 'tbd' : personName(p.staff), ...p.list.flatMap(t => [t.confirmation, ...t.segments.map(s => `${s.airline || ''} ${s.flight_number || ''}`)])].filter(Boolean).join(' ').toLowerCase().includes(q)))
+    const visible = persons.filter(p => (!filter || (filter === 'missing' ? incomplete.has(p.key) : !p.tbd && p.status === filter)) && (!q || [p.role, p.tbd ? 'tbd' : personName(p.staff), ...p.list.flatMap(t => [t.confirmation, ...t.segments.map(s => `${s.airline || ''} ${s.flight_number || ''}`)])].filter(Boolean).join(' ').toLowerCase().includes(q)))
     const by = {}
     for (const p of visible) (by[p.dept] ||= { dept: p.dept, order: p.deptOrder, rows: [] }).rows.push(p)
     const lead = (p) => p.inT || p.outT
@@ -133,11 +150,13 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
       return (tripDate(ka) || '9999').localeCompare(tripDate(kb) || '9999') || flyerRank(ka) - flyerRank(kb) || (tripTime(ka) || '99').localeCompare(tripTime(kb) || '99') || a.posOrder - b.posOrder
     })
     return Object.values(by).sort((a, b) => a.order - b.order)
-  }, [persons, filter, search])
+  }, [persons, filter, search, incomplete])
 
   const run = async (message, fn) => {
-    try { await undoable(message, [eventId], fn) } catch (e) { console.error(e); quickToast(`Could not save: ${e.message}`) }
-    reload()
+    let ok = true
+    try { await undoable(message, [eventId], fn) } catch (e) { ok = false; console.error(e); quickToast(`Could not save: ${e.message}`) }
+    await reload()
+    return ok
   }
   const setStatuses = (p, status) => {
     const plan = planStatusChange(trips.filter(t => t.staff_id === p.staff_id), status)
@@ -193,8 +212,8 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
     { key: 'name', label: 'Name', width: 180, wide: 200, xwide: 220, wrap: true, render: p => (p.tbd ? <span style={{ ...link, fontStyle: 'italic', fontWeight: 600 }}>TBD</span> : <b>{personName(p.staff)}</b>) },
     { key: 'mode', label: 'Mode', width: 60, wide: 70, xwide: 80, render: p => <ModeIcons toMode={p.inT?.mode} fromMode={p.outT?.mode} /> },
     { key: 'status', label: 'Status', width: 150, wide: 158, xwide: 168, render: p => <div onClick={e => e.stopPropagation()}><StatusMenu canEdit={canEdit} person={!p.tbd} hasTrips={p.list.length > 0} status={p.status} onChange={(st) => setStatuses(p, st)} /></div> },
-    ...(showIn ? [{ key: 'in', label: 'Inbound · Final Arrival', flex: true, min: 150, wrap: true, render: p => <Leg trip={p.inT} /> }] : []),
-    ...(showOut ? [{ key: 'out', label: 'Outbound · First Departure', flex: true, min: 150, wrap: true, render: p => <Leg trip={p.outT} /> }] : []),
+    ...(showIn ? [{ key: 'in', label: 'Inbound · Final Arrival', flex: true, min: 150, wrap: true, render: p => <LegCell trip={p.inT} /> }] : []),
+    ...(showOut ? [{ key: 'out', label: 'Outbound · First Departure', flex: true, min: 150, wrap: true, render: p => <LegCell trip={p.outT} /> }] : []),
     { key: 'room', label: 'Room', width: 54, wide: 62, xwide: 70, align: 'center', render: box('needs_room', 'Room') },
     { key: 'perdiem', label: 'Per Diem', width: 60, wide: 68, xwide: 80, align: 'center', render: box('per_diem_eligible', 'Per Diem') },
     { key: 'rental', label: 'Rental', width: 64, wide: 72, xwide: 80, align: 'center', render: box('needs_rental', 'Rental') },
@@ -214,10 +233,15 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
     const to = [s.to_airport, s.arrive_time ? formatTime(s.arrive_time) : ''].filter(Boolean).join(' ')
     const route = [from, to].filter(Boolean).join(' → ')
     const day = s.depart_date ? fmtDay(s.depart_date) : ''
+    const gaps = canEdit && missingInfo(trip).some(m => m.segment === i + 1) ? segmentGaps(s) : []
+    const action = trip.mode === 'rail' ? 'Add Train Times' : 'Add Flight Times'
     return (
-      <div key={s.id || i} style={{ display: 'flex', gap: 10, padding: '2px 0', fontSize: FS.body }}>
-        <span style={{ ...link, minWidth: 92, flexShrink: 0 }}>{`Segment ${i + 1}`}</span>
-        <span>{[carrier || modeLabel(trip.mode), route].filter(Boolean).join(' · ')}{day ? <span style={link}> · {day}{s.arrive_date && s.arrive_date !== s.depart_date ? ` → ${fmtDay(s.arrive_date)}` : ''}</span> : null}</span>
+      <div key={s.id || i}>
+        <div style={{ display: 'flex', gap: 10, padding: '2px 0', fontSize: FS.body }}>
+          <span style={{ ...link, minWidth: 92, flexShrink: 0 }}>{`Segment ${i + 1}`}</span>
+          <span>{[carrier || modeLabel(trip.mode), route].filter(Boolean).join(' · ')}{day ? <span style={link}> · {day}{s.arrive_date && s.arrive_date !== s.depart_date ? ` → ${fmtDay(s.arrive_date)}` : ''}</span> : null}</span>
+        </div>
+        {gaps.length > 0 && <SegmentTimes action={action} number={i + 1} gaps={gaps} onSave={(values) => run(`${nameOf(trip.staff_id)}: ${trip.mode === 'rail' ? 'Train' : 'Flight'} Times Added`, () => fillSegmentTimes(getSupabase(), trip.id, s.id, values))} />}
       </div>
     )
   }
@@ -316,12 +340,13 @@ export default function TravelersTab({ eventId, data, canEdit, undoable, reload,
         <span style={{ width: 12 }} />
         <Pill selected={!filter} onClick={() => setFilter(null)}>All</Pill>
         {filters.map(f => <Pill key={f.key} tone={STATUS_TONE[f.key]} selected={filter === f.key} onClick={() => setFilter(filter === f.key ? null : f.key)}>{f.label} · {counts[f.key]}</Pill>)}
+        <Pill tone="yellow" selected={filter === 'missing'} onClick={() => setFilter(filter === 'missing' ? null : 'missing')}>Missing Info · {incomplete.size}</Pill>
         <span style={{ flex: 1 }} />
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search Name, Role, Flight, Confirmation" style={{ fontFamily: 'inherit', fontSize: FS.body, border: `1px solid ${LINE}`, borderRadius: 6, padding: '5px 12px', height: 28, boxSizing: 'border-box', minWidth: 260, background: 'var(--surface-card)', color: 'var(--text-primary)', outline: 'none' }} />
       </div>
 
       <TableShell cols={cols}>
-        {groups.length === 0 && <EmptyRow cols={cols}>{persons.length ? <Empty title="No Travelers Match" hint="Change the filter or the search." /> : <Empty title="No One Assigned Yet" hint="Assign people on the staffing grid, or add a traveler." />}</EmptyRow>}
+        {groups.length === 0 && <EmptyRow cols={cols}>{filter === 'missing' && !incomplete.size ? <Empty title="Nothing Is Missing" hint="Every trip has the details it needs." /> : persons.length ? <Empty title="No Travelers Match" hint="Change the filter or the search." /> : <Empty title="No One Assigned Yet" hint="Assign people on the staffing grid, or add a traveler." />}</EmptyRow>}
         {groups.map(g => (
           <FragmentWith key={g.dept}>
             <GroupRow cols={cols}>{g.dept}</GroupRow>

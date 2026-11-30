@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test lib/travel/travelRules.test.js lib/travel/importing/importing.test.js lib/travel/importing/batch.test.js"
+    "test": "node --test lib/travel/travelRules.test.js lib/travel/importing/importing.test.js lib/travel/importing/batch.test.js lib/travel/missing.test.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

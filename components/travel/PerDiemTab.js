@@ -5,7 +5,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { quickToast } from '@/lib/quickToast'
 import { getSupabase } from '@/lib/supabase'
-import { computePerDiem, daysBetween, MEALS } from '@/lib/travel/perDiem'
+import { computePerDiem, estimateLabel, daysBetween, MEALS } from '@/lib/travel/perDiem'
+import { missingInfo } from '@/lib/travel/missing'
+import MissingWarning from './MissingWarning'
 import { getOrCreateRates, saveRate, setMealProvided } from '@/lib/travel/perDiemData'
 import { setTravelerFlag } from '@/lib/travel/travelers'
 import { formatTime } from '@/lib/travel/time'
@@ -16,7 +18,9 @@ const muted = { color: 'var(--text-muted-legible)' }
 const MEAL_LABEL = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' }
 const LETTER = { breakfast: 'B', lunch: 'L', dinner: 'D' }
 const shortDay = (d) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${+m[1]}/${+m[2]}` : '' }
-const stamp = (v) => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(v || ''); return m ? `${fmtDay(m[1])} · ${formatTime(m[2])}` : '—' }
+// A travel start or end. A time nobody entered is never shown as if it were known.
+const NO_TIME = { event: 'Event Date', no_time: 'No Time' }
+const stamp = (v, source) => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(v || ''); return m ? `${fmtDay(m[1])} · ${NO_TIME[source] || formatTime(m[2])}` : '—' }
 
 export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
   const { assignments, trips, travelers, meals, rates, perDiemSettings, staffList } = data
@@ -54,11 +58,15 @@ export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
 
   const nameOf = (id) => personName(staffList.find(s => s.id === id) || assignments.find(a => a.staff_id === id)?.staff)
   const byStaff = (id) => travelers.find(t => t.staff_id === id)
+  const missingFor = (id) => ['in', 'out'].flatMap(direction => (tripsByStaff.get(id) || []).filter(t => t.direction === direction)
+    .flatMap(t => missingInfo(t).map(m => `${direction === 'in' ? 'Travel To' : 'Travel From'}: ${m.label}`)))
+  const unknown = result.rows.some(r => r.unknown)
+  const totalNote = unknown ? 'Not Complete: Dates Missing' : result.estimated ? 'Includes Estimates' : ''
 
   const cols = [
-    { key: 'name', label: 'Name', width: 220, wrap: true, render: r => (<div style={{ lineHeight: 1.3 }}><b>{nameOf(r.staff_id)}</b><div style={{ fontSize: FS.small, ...muted }}>{roleOf(r.staff_id)}</div>{r.estimated && <div style={{ fontSize: FS.header, fontStyle: 'italic', ...muted }}>Estimated From Event Dates</div>}</div>) },
-    { key: 'start', label: 'Travel Start', width: 165, render: r => stamp(r.start) },
-    { key: 'end', label: 'Travel End', width: 165, render: r => stamp(r.end) },
+    { key: 'name', label: 'Name', width: 220, wrap: true, render: r => (<div style={{ lineHeight: 1.3 }}><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><b>{nameOf(r.staff_id)}</b><MissingWarning labels={missingFor(r.staff_id)} /></div><div style={{ fontSize: FS.small, ...muted }}>{roleOf(r.staff_id)}</div>{r.estimated && <div data-estimate="" style={{ fontSize: FS.header, fontStyle: 'italic', ...muted }}>{estimateLabel(r)}</div>}</div>) },
+    { key: 'start', label: 'Travel Start', width: 165, wrap: true, render: r => stamp(r.start, r.startSource) },
+    { key: 'end', label: 'Travel End', width: 165, wrap: true, render: r => stamp(r.end, r.endSource) },
     { key: 'strip', label: 'Day-By-Day', flex: true, min: 300, wrap: true, render: r => (
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {r.days.map(d => (
@@ -74,7 +82,7 @@ export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
         ))}
       </div>) },
     { key: 'extra', label: 'Extra Day', width: 72, align: 'center', render: r => <Check checked={!!byStaff(r.staff_id)?.extra_day} disabled={!canEdit} label={`Extra Day For ${nameOf(r.staff_id)}`} onChange={() => guard(() => setTravelerFlag(getSupabase(), eventId, r.staff_id, 'extra_day', !byStaff(r.staff_id)?.extra_day))} /> },
-    { key: 'total', label: 'Total Owed', width: 100, align: 'right', render: r => <b>{money(r.total)}</b> },
+    { key: 'total', label: 'Total Owed', width: 100, align: 'right', render: r => (r.unknown ? <><b>—</b><div style={{ fontSize: FS.header, fontStyle: 'italic', ...muted }}>No Dates</div></> : <><b>{money(r.total)}</b>{r.estimated && <div style={{ fontSize: FS.header, fontStyle: 'italic', ...muted }}>Estimated</div>}</>) },
   ]
 
   return (
@@ -86,7 +94,7 @@ export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
           </StatTile>
         ))}
         <StatTile label="Full Day">{money(MEALS.reduce((a, m) => a + (Number(effRates[`${m}_rate`]) || 0), 0))}</StatTile>
-        <StatTile label={`Total Owed · ${eligible.length} ${eligible.length === 1 ? 'Traveler' : 'Travelers'}`}>{money(result.total)}</StatTile>
+        <StatTile label={`Total Owed · ${eligible.length} ${eligible.length === 1 ? 'Traveler' : 'Travelers'}`}>{money(result.total)}{totalNote && <div data-total-note="" style={{ fontSize: FS.small, fontWeight: 600, ...muted }}>{totalNote}</div>}</StatTile>
       </div>
       <div style={{ fontSize: FS.small, ...muted, marginBottom: BLOCK_GAP }}>Rates start from the company defaults and can be changed for this event. Meal times come from Settings, Travel.</div>
 
@@ -113,9 +121,9 @@ export default function PerDiemTab({ eventId, event, data, canEdit, reload }) {
       <TableShell cols={cols}>
         {result.rows.length === 0 && <EmptyRow cols={cols}><Empty title="No Eligible Travelers Yet" hint="Check Per Diem for a traveler on the Travelers tab." /></EmptyRow>}
         {result.rows.map(r => <BodyRow key={r.staff_id} cols={cols} row={r} hover={false} />)}
-        {result.rows.length > 0 && <TotalRow cols={cols}>Per Diem Total · {money(result.total)}</TotalRow>}
+        {result.rows.length > 0 && <TotalRow cols={cols}>Per Diem Total · {money(result.total)}{totalNote ? ` · ${totalNote}` : ''}</TotalRow>}
       </TableShell>
-      <div style={{ marginTop: 8, fontSize: FS.small, ...muted }}>A meal is owed when travel starts before the meal time and ends after it, unless the venue provides it. Travel Start and End come from the trips; without trips, the event dates are used.</div>
+      <div style={{ marginTop: 8, fontSize: FS.small, ...muted }}>A meal is owed when travel starts before the meal time and ends after it, unless the venue provides it. Travel Start and End come from the trips. Without a trip date the event date is used, and without a time the whole day is counted; either way the row is marked Estimated.</div>
     </div>
   )
 }
