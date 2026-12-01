@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { getSupabase } from '../lib/supabase'
+import { asNoteHtml, sanitizeNote } from '../lib/notes/sanitize'
 import { createNoteSaver, loadEventNote, saveEventNote } from '../lib/notes/store'
 
 const TOOLBAR_BTN = {
@@ -72,15 +73,24 @@ export default function NotesTab({ eventId }) {
   }, [eventId])
 
   useEffect(() => {
-    if (note && editorRef.current) editorRef.current.innerHTML = note.content
+    if (note && editorRef.current) editorRef.current.innerHTML = sanitizeNote(asNoteHtml(note.content))
   }, [note])
 
   const queueSave = () => {
     const editor = editorRef.current
     // the editor element is kept, so a change made just before leaving the tab is still read and saved
-    if (editor && note) saverRef.current.edited(note.eventId, () => editor.innerHTML)
+    if (editor && note) saverRef.current.edited(note.eventId, () => sanitizeNote(editor.innerHTML))
   }
   const handleBlur = () => { saverRef.current.flush() }
+
+  // pasted formatting is cleaned before it reaches the page
+  const handlePaste = (e) => {
+    const html = e.clipboardData?.getData('text/html')
+    if (!html) return
+    e.preventDefault()
+    document.execCommand('insertHTML', false, sanitizeNote(html))
+    queueSave()
+  }
 
   const exec = (command, value = null) => {
     editorRef.current?.focus()
@@ -164,6 +174,7 @@ export default function NotesTab({ eventId }) {
         suppressContentEditableWarning
         onInput={queueSave}
         onBlur={handleBlur}
+        onPaste={handlePaste}
         data-placeholder="Add notes about this event..."
         style={{
           fontFamily: 'Plus Jakarta Sans, sans-serif', fontSize: 16, padding: '14px 16px', borderRadius: 10,
