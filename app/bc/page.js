@@ -14,6 +14,7 @@ import { getTourForLine, NO_TOUR_MSG } from '../../lib/tourLines'
 import { quickToast } from '../../lib/quickToast'
 import { EVENT_STATUS_PILL_STYLES } from '../../lib/eventStatusStyles'
 import NewEventModal, { ALL_STATUSES, statusLabel, EMPTY_NEW_EVENT_FORM } from '../../components/NewEventModal'
+import { savePanel } from '../../lib/masterSchedule/savePanel'
 
 const STATUS_STYLES = EVENT_STATUS_PILL_STYLES
 
@@ -523,44 +524,12 @@ function EventSidePanel({ event, tour, lines, row, onClose, onSaved, onDeleted, 
     setSaving(true)
     setSaveError(null)
     const supabase = getSupabase()
-    const { data: updatedEvent, error: eventError } = await supabase.from('events').update({
-      status, load_in_date: loadInDate || null, booking_note: bookingNote,
-      ...(venuePatch ? { venue_id: venuePatch.venue_id, venue_name: venuePatch.venue_name, city: venuePatch.city, state: venuePatch.state, country: venuePatch.country || null } : {}),
-    }).eq('id', event.id).select().single()
-
-    if (eventError) {
+    const { event: updatedEvent, error: saveProblem } = await savePanel(supabase, { eventId: event.id, status, loadInDate, bookingNote, venuePatch, shows, initialShows })
+    if (saveProblem) {
       setSaving(false)
-      setSaveError('Failed to save: ' + eventError.message)
+      setSaveError(saveProblem)
       return false
     }
-
-    const showErrors = []
-    for (const show of shows) {
-      if (!show.id) {
-        if (show.show_date) {
-          const composedTime = `${show.show_hour}:${show.show_minute} ${show.show_ampm}`
-          const payload = { event_id: event.id, show_date: show.show_date, show_time: composedTime }
-          const { error } = await supabase.from('show_list').insert([payload]).select().single()
-          if (error) showErrors.push(error.message)
-        }
-      } else {
-        const composedTime = `${show.show_hour}:${show.show_minute} ${show.show_ampm}`
-        const orig = initialShows.find(s => s.id === show.id)
-        const origComposed = orig ? `${orig.show_hour}:${orig.show_minute} ${orig.show_ampm}` : null
-        if (orig && (orig.show_date !== show.show_date || origComposed !== composedTime)) {
-          const { error } = await supabase.from('show_list').update({ show_date: show.show_date, show_time: composedTime }).eq('id', show.id).select().single()
-          if (error) showErrors.push(error.message)
-        }
-      }
-    }
-
-    if (showErrors.length > 0) {
-      setSaving(false)
-      setSaveError('Show save failed: ' + showErrors[0])
-      return false
-    }
-
-    await supabase.from('event_notes').upsert({ event_id: event.id, content: bookingNote, updated_at: new Date().toISOString() }, { onConflict: 'event_id' })
 
     const { data: freshShows } = await supabase
       .from('show_list').select('*').eq('event_id', event.id)

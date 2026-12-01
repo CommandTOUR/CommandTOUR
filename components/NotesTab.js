@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { getSupabase } from '../lib/supabase'
+import { createNoteSaver, loadEventNote, saveEventNote } from '../lib/notes/store'
 
 const TOOLBAR_BTN = {
   fontFamily: 'Plus Jakarta Sans, sans-serif', fontSize: 15, fontWeight: 600, minWidth: 32, height: 32, padding: '0 8px', borderRadius: 6,
@@ -45,44 +46,41 @@ function AlignIcon({ align }) {
 }
 
 export default function NotesTab({ eventId }) {
-  const [loading, setLoading] = useState(true)
-  const [initialContent, setInitialContent] = useState('')
+  const [note, setNote] = useState(null) // { eventId, content } once loaded
+  const [loadError, setLoadError] = useState('')
+  const [saveError, setSaveError] = useState('')
   const [updatedAt, setUpdatedAt] = useState(null)
   const editorRef = useRef(null)
-  const saveTimeout = useRef(null)
+  const saverRef = useRef(null)
+  if (!saverRef.current) {
+    saverRef.current = createNoteSaver({
+      save: (id, content) => saveEventNote(getSupabase(), id, content),
+      onSaved: (at) => { setSaveError(''); setUpdatedAt(at) },
+      onError: (e) => setSaveError(`Your Last Change Is Not Saved: ${e.message}`),
+    })
+  }
 
   useEffect(() => {
-    const fetchNote = async () => {
-      const supabase = getSupabase()
-      const { data } = await supabase.from('event_notes').select('*').eq('event_id', eventId).maybeSingle()
-      setInitialContent(data?.content || '')
-      setUpdatedAt(data?.updated_at || null)
-      setLoading(false)
-    }
-    fetchNote()
+    let current = true
+    setNote(null); setLoadError(''); setSaveError('')
+    loadEventNote(getSupabase(), eventId)
+      .then(({ content, updatedAt: at }) => { if (current) { setNote({ eventId, content }); setUpdatedAt(at) } })
+      // no editor without the saved note: typing into an empty box would write over it
+      .catch((e) => { if (current) setLoadError(e.message) })
+    const saver = saverRef.current
+    return () => { current = false; saver.flush() }
   }, [eventId])
 
   useEffect(() => {
-    if (!loading && editorRef.current) editorRef.current.innerHTML = initialContent
-  }, [loading, initialContent])
-
-  const saveNote = async () => {
-    const supabase = getSupabase()
-    const content = editorRef.current?.innerHTML || ''
-    const now = new Date().toISOString()
-    const { data } = await supabase.from('event_notes').upsert({ event_id: eventId, content, updated_at: now }, { onConflict: 'event_id' }).select().single()
-    setUpdatedAt(data?.updated_at || now)
-  }
+    if (note && editorRef.current) editorRef.current.innerHTML = note.content
+  }, [note])
 
   const queueSave = () => {
-    if (saveTimeout.current) clearTimeout(saveTimeout.current)
-    saveTimeout.current = setTimeout(saveNote, 500)
+    const editor = editorRef.current
+    // the editor element is kept, so a change made just before leaving the tab is still read and saved
+    if (editor && note) saverRef.current.edited(note.eventId, () => editor.innerHTML)
   }
-
-  const handleBlur = () => {
-    if (saveTimeout.current) clearTimeout(saveTimeout.current)
-    saveNote()
-  }
+  const handleBlur = () => { saverRef.current.flush() }
 
   const exec = (command, value = null) => {
     editorRef.current?.focus()
@@ -103,7 +101,8 @@ export default function NotesTab({ eventId }) {
     queueSave()
   }
 
-  if (loading) return <div style={{ fontSize: 16, color: '#94a3b8' }}>Loading notes...</div>
+  if (loadError) return <div role="alert" style={{ fontSize: 16, color: '#dc2626' }}>Notes Could Not Be Loaded: {loadError}</div>
+  if (!note || note.eventId !== eventId) return <div style={{ fontSize: 16, color: '#94a3b8' }}>Loading notes...</div>
 
   return (
     <div style={{ width: '100%' }}>
@@ -172,6 +171,8 @@ export default function NotesTab({ eventId }) {
           outline: 'none', width: '100%', minHeight: 400, lineHeight: 1.6,
         }}
       />
+
+      {saveError && <div role="alert" style={{ fontSize: 14, color: '#dc2626', marginTop: 8 }}>{saveError}</div>}
 
       {updatedAt && (
         <div style={{ fontSize: 14, color: '#64748b', marginTop: 8 }}>
